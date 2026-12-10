@@ -58,6 +58,13 @@ public class InstitutionViewModel extends ViewModel {
         }, onFailure);
     }
 
+    public void updateInstitution(Institution institution, Runnable onSuccess, Runnable onFailure) {
+        repository.updateInstitution(institution, () -> {
+            institutionsLiveData.postValue(repository.getAllInstitutions());
+            if (onSuccess != null) onSuccess.run();
+        }, onFailure);
+    }
+
     public void addNews(String institutionId, String title, String content, String imageUrl, Runnable onSuccess, Runnable onFailure) {
         repository.addNews(institutionId, title, content, imageUrl, onSuccess, onFailure);
     }

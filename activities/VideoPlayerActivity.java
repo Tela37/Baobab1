@@ -1,6 +1,5 @@
 package td.teladoum.baobab.activities;
 
-import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.MenuItem;
@@ -33,23 +32,11 @@ public class VideoPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_video_player);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -62,7 +49,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Lecteur Vidéo 🎬");
+            getSupportActionBar().setTitle(getString(R.string.video_player_default_title));
         }
 
         playerView = findViewById(R.id.playerView);
@@ -75,7 +62,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
         }
 
         if (videoUrl == null || videoUrl.trim().isEmpty()) {
-            Toasty.error(this, "URL vidéo introuvable", Toasty.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.video_url_not_found), Toasty.LENGTH_SHORT).show();
             finish();
             return;
         }
@@ -100,7 +87,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
             player.prepare();
             player.play();
         } catch (Exception e) {
-            Toasty.error(this, "Erreur de lecture vidéo : " + e.getMessage(), Toasty.LENGTH_LONG).show();
+            Toasty.error(this, getString(R.string.video_play_error_format, e.getMessage()), Toasty.LENGTH_LONG).show();
         }
     }
 
@@ -175,7 +162,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(android.view.Menu menu) {
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-            menu.add(0, 4001, 0, "🖼️ PiP").setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+            menu.add(0, 4001, 0, getString(R.string.video_pip_menu)).setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
         }
         return super.onCreateOptionsMenu(menu);
     }

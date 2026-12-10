@@ -1,6 +1,6 @@
 package td.teladoum.baobab.activities;
 
-import android.app.DatePickerDialog;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.view.View;
@@ -44,7 +44,6 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
     private EditText etUpdateLastName, etUpdateFirstName, etUpdateNeighborhood, etUpdateCity, etUpdateCountry, etUpdateProfession, etUpdateBio, etUpdateRelationshipStatus, etUpdateTelephone;
     private TextView etUpdateDob, tvUpdateEmail;
     private Spinner spinnerGender;
-    private Spinner spinnerBadge;
     private Button btnSaveProfileUpdate;
     private android.widget.ProgressBar progressBarMiseAJour;
 
@@ -64,50 +63,45 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
                         imgUpdateProfileAvatar.setImageURI(uri);
                     }
                 } else if (result.getError() != null) {
-                  //  Toasty.error(this, getString(R.string.toast_crop_error), Toasty.LENGTH_SHORT).show();
+                  //  Toasty.error(this, getString(R.string.toast_crop_error), Toast.LENGTH_SHORT).show();
                 }
             });
 
+    // cette ligne de code permet de ronger l'image dans galerie photo
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.crop_activity_title);
+                        options.aspectRatioX = 1;
+                        options.aspectRatioY = 1;
+                        options.fixAspectRatio = true;
+                        imagePickerLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
+    /**
+     * Point d'entrée de l'activité de mise à jour du profil : initialisation des vues
+     * et chargement des données actuelles de l'utilisateur.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_mise_a_jour);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
-            // true = icônes sombres (pour fond clair), false = icônes blanches (pour fond sombre)
             controller.setAppearanceLightStatusBars(true);
             controller.setAppearanceLightNavigationBars(true);
         }
 
-        View rootView = findViewById(android.R.id.content);
-        if (rootView != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
-                androidx.core.graphics.Insets statusBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBars.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBars.top, 0, bottomInset);
-                return insets;
-            });
-        }
+
 
         Toolbar toolbar = findViewById(R.id.toolbarProfileUpdate);
         setSupportActionBar(toolbar);
@@ -119,6 +113,12 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         sessionManager = new SessionManager(this);
         currentUserId = sessionManager.getUserId();
         currentUser = userRepository.getUserById(currentUserId);
+        if (currentUser == null && sessionManager.getEmail() != null && !sessionManager.getEmail().isEmpty()) {
+            currentUser = userRepository.getUserByEmail(sessionManager.getEmail());
+        }
+        if (currentUser == null) {
+            currentUser = userRepository.getUserByIdentifier(sessionManager.getEmail());
+        }
 
         imgUpdateProfileAvatar = findViewById(R.id.mAj_img_Profile);
         etUpdateLastName = findViewById(R.id.etUpdateLastName);
@@ -133,7 +133,6 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         etUpdateCity = findViewById(R.id.etUpdateCity);
         etUpdateCountry = findViewById(R.id.etUpdateCountry);
         spinnerGender = findViewById(R.id.spinner);
-        spinnerBadge = findViewById(R.id.spinnerBadge);
         btnSaveProfileUpdate = findViewById(R.id.btnSaveProfileUpdate);
         progressBarMiseAJour = findViewById(R.id.progressBarMiseAJour);
 
@@ -145,32 +144,62 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinnerGender.setAdapter(adapter);
 
-        java.util.List<td.teladoum.baobab.utils.BadgeManager.BadgeInfo> badges = td.teladoum.baobab.utils.BadgeManager.getAllBadges();
-        ArrayAdapter<td.teladoum.baobab.utils.BadgeManager.BadgeInfo> badgeAdapter = new ArrayAdapter<>(
-                this,
-                android.R.layout.simple_spinner_item,
-                badges
-        );
-        badgeAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerBadge.setAdapter(badgeAdapter);
-
         populateUserData();
+
+        userRepository.syncAllUsersFromCloud(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            currentUser = userRepository.getUserById(currentUserId);
+            if (currentUser == null && sessionManager.getEmail() != null && !sessionManager.getEmail().isEmpty()) {
+                currentUser = userRepository.getUserByEmail(sessionManager.getEmail());
+            }
+            populateUserData();
+        });
 
         imgUpdateProfileAvatar.setOnClickListener(v -> launchImageCropper());
         etUpdateDob.setOnClickListener(v -> showDatePicker());
         btnSaveProfileUpdate.setOnClickListener(v -> saveProfileChanges());
     }
 
+    /**
+     * Remplit les champs de l'interface avec les informations existantes de l'utilisateur.
+     */
     private void populateUserData() {
-        if (currentUser == null) return;
-        if (currentUser.getLastName() != null) etUpdateLastName.setText(currentUser.getLastName());
-        if (currentUser.getFirstName() != null) etUpdateFirstName.setText(currentUser.getFirstName());
+        if (currentUser == null) {
+            // Fallback si currentUser est toujours null, on essaie de pré-remplir avec la session
+            if (sessionManager != null) {
+                if (sessionManager.getEmail() != null && tvUpdateEmail != null) tvUpdateEmail.setText(sessionManager.getEmail());
+                if (sessionManager.getName() != null && etUpdateFirstName != null) {
+                    String[] parts = sessionManager.getName().split(" ", 2);
+                    if (parts.length > 0) etUpdateFirstName.setText(parts[0]);
+                    if (parts.length > 1) etUpdateLastName.setText(parts[1]);
+                }
+            }
+            return;
+        }
+
+        if (currentUser.getLastName() != null && !currentUser.getLastName().isEmpty()) {
+            etUpdateLastName.setText(currentUser.getLastName());
+        }
+        if (currentUser.getFirstName() != null && !currentUser.getFirstName().isEmpty()) {
+            etUpdateFirstName.setText(currentUser.getFirstName());
+        }
+        if ((currentUser.getLastName() == null || currentUser.getLastName().isEmpty()) && 
+            (currentUser.getFirstName() == null || currentUser.getFirstName().isEmpty()) && 
+            currentUser.getName() != null) {
+            String[] parts = currentUser.getName().split(" ", 2);
+            if (parts.length > 0 && etUpdateFirstName != null) etUpdateFirstName.setText(parts[0]);
+            if (parts.length > 1 && etUpdateLastName != null) etUpdateLastName.setText(parts[1]);
+        }
+
         if (currentUser.getDob() != null) etUpdateDob.setText(currentUser.getDob());
         if (currentUser.getProfession() != null) etUpdateProfession.setText(currentUser.getProfession());
         if (currentUser.getBio() != null) etUpdateBio.setText(currentUser.getBio());
         if (currentUser.getRelationshipStatus() != null) etUpdateRelationshipStatus.setText(currentUser.getRelationshipStatus());
         if (currentUser.getPhone() != null) etUpdateTelephone.setText(currentUser.getPhone());
-        if (currentUser.getEmail() != null && tvUpdateEmail != null) tvUpdateEmail.setText(currentUser.getEmail());
+        
+        String emailToDisplay = currentUser.getEmail() != null ? currentUser.getEmail() : sessionManager.getEmail();
+        if (emailToDisplay != null && tvUpdateEmail != null) tvUpdateEmail.setText(emailToDisplay);
+
         if (currentUser.getNeighborhood() != null) etUpdateNeighborhood.setText(currentUser.getNeighborhood());
         if (currentUser.getCity() != null) etUpdateCity.setText(currentUser.getCity());
         if (currentUser.getCountry() != null) etUpdateCountry.setText(currentUser.getCountry());
@@ -179,58 +208,118 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         }
 
         String gender = currentUser.getGender();
-        if (gender != null) {
+        if (gender != null && spinnerGender != null) {
             ArrayAdapter adapter = (ArrayAdapter) spinnerGender.getAdapter();
             if (adapter != null) {
                 int position = adapter.getPosition(gender);
                 if (position >= 0) spinnerGender.setSelection(position);
             }
         }
+    }
 
-        String badgeKey = currentUser.getBadge();
-        if (badgeKey != null && spinnerBadge != null) {
-            java.util.List<td.teladoum.baobab.utils.BadgeManager.BadgeInfo> badges = td.teladoum.baobab.utils.BadgeManager.getAllBadges();
-            for (int i = 0; i < badges.size(); i++) {
-                if (badges.get(i).getKey().equals(badgeKey)) {
-                    spinnerBadge.setSelection(i);
-                    break;
+    /**
+     * Lance la sélection et le rognage de la nouvelle photo de profil.
+     */
+    private void launchImageCropper() {
+        Intent intent = new Intent(Intent.ACTION_PICK);
+        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+        directGalleryLauncher.launch(intent);
+    }
+
+    /**
+     * Affiche un sélecteur de date matériel (MaterialDatePicker) pour choisir la date de naissance.
+     */
+    private void showDatePicker() {
+        long initialSelection = com.google.android.material.datepicker.MaterialDatePicker.todayInUtcMilliseconds();
+        String currentText = etUpdateDob.getText().toString().trim();
+        if (!currentText.isEmpty()) {
+            try {
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault());
+                sdf.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                java.util.Date date = sdf.parse(currentText);
+                if (date != null) {
+                    initialSelection = date.getTime();
                 }
+            } catch (Exception e) {
+                android.util.Log.e("Mise_a_jour_Activity", "Error parsing date", e);
             }
         }
+
+        com.google.android.material.datepicker.MaterialDatePicker<Long> materialDatePicker = com.google.android.material.datepicker.MaterialDatePicker.Builder.datePicker()
+                .setTitleText(getString(R.string.label_birth_date))
+                .setSelection(initialSelection)
+                .build();
+
+        materialDatePicker.addOnPositiveButtonClickListener(selection -> {
+            Calendar calendar = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+            calendar.setTimeInMillis(selection);
+            int day = calendar.get(Calendar.DAY_OF_MONTH);
+            int month = calendar.get(Calendar.MONTH);
+            int year = calendar.get(Calendar.YEAR);
+            String selectedDate = String.format(java.util.Locale.getDefault(), "%02d/%02d/%04d", day, month + 1, year);
+            etUpdateDob.setText(selectedDate);
+        });
+
+        materialDatePicker.show(getSupportFragmentManager(), "MATERIAL_DATE_PICKER");
     }
 
-    private void launchImageCropper() {
-        CropImageOptions options = new CropImageOptions();
-        options.imageSourceIncludeGallery = true;
-        options.imageSourceIncludeCamera = true;
-        options.guidelines = CropImageView.Guidelines.ON;
-        options.activityTitle = "Recadrer";
-        options.cropMenuCropButtonTitle = "Valider";
-        options.activityMenuIconColor = android.graphics.Color.WHITE;
-        options.toolbarColor = android.graphics.Color.parseColor("#2196F3");
-        options.toolbarTitleColor = android.graphics.Color.WHITE;
-        options.toolbarBackButtonColor = android.graphics.Color.WHITE;
-        options.toolbarTintColor = android.graphics.Color.WHITE;
-        imagePickerLauncher.launch(new CropImageContractOptions(null, options));
+    /**
+     * Active ou désactive l'interactivité des champs du formulaire de mise à jour.
+     */
+    private void setFieldsInteractable(boolean interactable) {
+        if (etUpdateLastName != null) {
+            etUpdateLastName.setFocusable(interactable);
+            etUpdateLastName.setFocusableInTouchMode(interactable);
+            etUpdateLastName.setClickable(interactable);
+        }
+        if (etUpdateFirstName != null) {
+            etUpdateFirstName.setFocusable(interactable);
+            etUpdateFirstName.setFocusableInTouchMode(interactable);
+            etUpdateFirstName.setClickable(interactable);
+        }
+        if (etUpdateDob != null) etUpdateDob.setEnabled(interactable);
+        if (etUpdateProfession != null) {
+            etUpdateProfession.setFocusable(interactable);
+            etUpdateProfession.setFocusableInTouchMode(interactable);
+            etUpdateProfession.setClickable(interactable);
+        }
+        if (etUpdateBio != null) {
+            etUpdateBio.setFocusable(interactable);
+            etUpdateBio.setFocusableInTouchMode(interactable);
+            etUpdateBio.setClickable(interactable);
+        }
+        if (etUpdateRelationshipStatus != null) {
+            etUpdateRelationshipStatus.setFocusable(interactable);
+            etUpdateRelationshipStatus.setFocusableInTouchMode(interactable);
+            etUpdateRelationshipStatus.setClickable(interactable);
+        }
+        if (etUpdateTelephone != null) {
+            etUpdateTelephone.setFocusable(interactable);
+            etUpdateTelephone.setFocusableInTouchMode(interactable);
+            etUpdateTelephone.setClickable(interactable);
+        }
+        if (etUpdateNeighborhood != null) {
+            etUpdateNeighborhood.setFocusable(interactable);
+            etUpdateNeighborhood.setFocusableInTouchMode(interactable);
+            etUpdateNeighborhood.setClickable(interactable);
+        }
+        if (etUpdateCity != null) {
+            etUpdateCity.setFocusable(interactable);
+            etUpdateCity.setFocusableInTouchMode(interactable);
+            etUpdateCity.setClickable(interactable);
+        }
+        if (etUpdateCountry != null) {
+            etUpdateCountry.setFocusable(interactable);
+            etUpdateCountry.setFocusableInTouchMode(interactable);
+            etUpdateCountry.setClickable(interactable);
+        }
+        if (spinnerGender != null) spinnerGender.setEnabled(interactable);
+        if (imgUpdateProfileAvatar != null) imgUpdateProfileAvatar.setEnabled(interactable);
     }
 
-    private void showDatePicker() {
-        final Calendar calendar = Calendar.getInstance();
-        int year = calendar.get(Calendar.YEAR);
-        int month = calendar.get(Calendar.MONTH);
-        int day = calendar.get(Calendar.DAY_OF_MONTH);
-
-        DatePickerDialog datePickerDialog = new DatePickerDialog(
-                this,
-                (view, year1, month1, dayOfMonth) -> {
-                    String selectedDate = String.format(java.util.Locale.getDefault(), "%02d/%02d/%04d", dayOfMonth, month1 + 1, year1);
-                    etUpdateDob.setText(selectedDate);
-                },
-                year, month, day
-        );
-        datePickerDialog.show();
-    }
-
+    /**
+     * Valide les modifications du profil et prépare l'enregistrement.
+     */
     private void saveProfileChanges() {
         String lastName = etUpdateLastName.getText().toString().trim();
         String firstName = etUpdateFirstName.getText().toString().trim();
@@ -239,7 +328,7 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         String bio = etUpdateBio.getText().toString().trim();
         String relationshipStatus = etUpdateRelationshipStatus.getText().toString().trim();
         String telephone = etUpdateTelephone.getText().toString().trim();
-        String gender = spinnerGender.getSelectedItem() != null ? spinnerGender.getSelectedItem().toString() : "Masculin";
+        String gender = spinnerGender.getSelectedItem() != null ? spinnerGender.getSelectedItem().toString() : getString(R.string.gender_male);
         String neighborhood = etUpdateNeighborhood.getText().toString().trim();
         String city = etUpdateCity.getText().toString().trim();
         String country = etUpdateCountry.getText().toString().trim();
@@ -254,8 +343,15 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
             return;
         }
 
+        View view = getCurrentFocus();
+        if (view != null) {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+
         if (btnSaveProfileUpdate != null) btnSaveProfileUpdate.setVisibility(View.GONE);
         if (progressBarMiseAJour != null) progressBarMiseAJour.setVisibility(View.VISIBLE);
+        setFieldsInteractable(false);
 
         String savedImagePath = currentUser != null ? currentUser.getProfileImage() : null;
 
@@ -271,6 +367,9 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         finalizeProfileUpdate(currentUserId, firstName, lastName, dob, neighborhood, city, country, savedImagePath, profession, relationshipStatus, gender, telephone, bio);
     }
 
+    /**
+     * Enregistre définitivement les modifications du profil dans la base locale et sur Firebase.
+     */
     private void finalizeProfileUpdate(int currentUserId, String firstName, String lastName, String dob,
                                      String neighborhood, String city, String country, String imagePath,
                                      String profession, String relationshipStatus, String gender,
@@ -280,24 +379,35 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
                 imagePath, profession, relationshipStatus, gender, telephone, bio
         );
 
-        td.teladoum.baobab.utils.BadgeManager.BadgeInfo selectedBadge = spinnerBadge != null && spinnerBadge.getSelectedItem() != null ? (td.teladoum.baobab.utils.BadgeManager.BadgeInfo) spinnerBadge.getSelectedItem() : null;
-        String badgeKey = selectedBadge != null ? selectedBadge.getKey() : td.teladoum.baobab.utils.BadgeManager.BADGE_NOUVEAU;
-        userRepository.updateUserBadge(currentUserId, badgeKey);
-
         if (updated) {
             String combinedName = (lastName + " " + firstName).trim();
-            sessionManager.createSession(currentUserId, combinedName, sessionManager.getEmail(), imagePath);
-
             User updatedUser = userRepository.getUserById(currentUserId);
             if (updatedUser != null) {
-                FirebaseHelper.getInstance().syncUserProfileToFirestore(updatedUser);
-                FirebaseHelper.getInstance().syncUserToRealtimeDb(updatedUser);
+                FirebaseHelper.getInstance().syncUserToRealtimeDbWithListener(
+                        updatedUser,
+                        aVoid -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            sessionManager.createSession(currentUserId, combinedName, sessionManager.getEmail(), imagePath);
+                            Toasty.success(this, getString(R.string.toast_profile_updated), Toast.LENGTH_SHORT).show();
+                            finish();
+                        },
+                        e -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            if (progressBarMiseAJour != null) progressBarMiseAJour.setVisibility(View.GONE);
+                            setFieldsInteractable(true);
+                            if (btnSaveProfileUpdate != null) btnSaveProfileUpdate.setVisibility(View.VISIBLE);
+                            Toasty.error(this, getString(R.string.toast_cloud_save_error, e.getMessage() != null ? e.getMessage() : getString(R.string.error_generic)), Toast.LENGTH_SHORT).show();
+                        }
+                );
+            } else {
+                if (progressBarMiseAJour != null) progressBarMiseAJour.setVisibility(View.GONE);
+                setFieldsInteractable(true);
+                if (btnSaveProfileUpdate != null) btnSaveProfileUpdate.setVisibility(View.VISIBLE);
+                Toasty.error(this, getString(R.string.toast_profile_update_error), Toast.LENGTH_SHORT).show();
             }
-
-            Toasty.success(this, getString(R.string.toast_profile_updated), Toast.LENGTH_SHORT).show();
-            finish();
         } else {
             if (progressBarMiseAJour != null) progressBarMiseAJour.setVisibility(View.GONE);
+            setFieldsInteractable(true);
             if (btnSaveProfileUpdate != null) btnSaveProfileUpdate.setVisibility(View.VISIBLE);
             Toasty.error(this, getString(R.string.toast_profile_update_error), Toast.LENGTH_SHORT).show();
         }
@@ -309,4 +419,3 @@ public class Mise_a_jour_Activity extends AppCompatActivity {
         return true;
     }
 }
-

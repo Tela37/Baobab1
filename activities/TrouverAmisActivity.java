@@ -16,6 +16,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -41,33 +42,29 @@ public class TrouverAmisActivity extends AppCompatActivity {
 
     private EditText etSearchUsersToBefriend;
     private RecyclerView rvUsersToBefriend;
+    private android.widget.LinearLayout llSuggestions;
+    private RecyclerView rvSuggestions;
 
     private FriendRepository friendRepository;
     private SessionManager sessionManager;
     private int currentUserId;
 
     private UserSearchAdapter adapter;
+    private SuggestionsAdapter suggestionsAdapter;
     private final List<FriendRepository.UserSearchItem> userList = new ArrayList<>();
+    private final List<FriendRepository.UserSearchItem> suggestionsList = new ArrayList<>();
 
+    /**
+     * Point d'entrée de l'activité de recherche d'amis : initialisation des vues,
+     * configuration des RecyclerViews et chargement des suggestions.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_trouver_amis);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -99,11 +96,11 @@ public class TrouverAmisActivity extends AppCompatActivity {
             public void onAddClick(FriendRepository.UserSearchItem item) {
                 boolean sent = friendRepository.sendFriendRequest(currentUserId, item.userId);
                 if (sent) {
-                    Toasty.success(TrouverAmisActivity.this, "Invitation envoyée !", Toasty.LENGTH_SHORT).show();
+                    Toasty.success(TrouverAmisActivity.this, getString(R.string.friend_invitation_sent_toast), Toasty.LENGTH_SHORT).show();
                     item.requestSent = true;
                     adapter.notifyDataSetChanged();
                 } else {
-                    Toasty.error(TrouverAmisActivity.this, "Erreur d'envoi", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(TrouverAmisActivity.this, getString(R.string.friend_send_error_toast), Toasty.LENGTH_SHORT).show();
                 }
             }
 
@@ -111,15 +108,49 @@ public class TrouverAmisActivity extends AppCompatActivity {
             public void onCancelClick(FriendRepository.UserSearchItem item) {
                 boolean canceled = friendRepository.cancelFriendRequest(currentUserId, item.userId);
                 if (canceled) {
-                    Toasty.info(TrouverAmisActivity.this, "Demande annulée", Toasty.LENGTH_SHORT).show();
+                    Toasty.info(TrouverAmisActivity.this, getString(R.string.friend_request_canceled_toast), Toasty.LENGTH_SHORT).show();
                     item.requestSent = false;
                     adapter.notifyDataSetChanged();
                 } else {
-                    Toasty.error(TrouverAmisActivity.this, "Erreur d'annulation", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(TrouverAmisActivity.this, getString(R.string.friend_cancel_error_toast), Toasty.LENGTH_SHORT).show();
                 }
             }
         });
         rvUsersToBefriend.setAdapter(adapter);
+
+        llSuggestions = findViewById(R.id.ll_sugestions);
+        rvSuggestions = findViewById(R.id.rvSuggestions);
+
+        if (rvSuggestions != null) {
+            rvSuggestions.setLayoutManager(new LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false));
+            rvSuggestions.setHasFixedSize(true);
+            suggestionsAdapter = new SuggestionsAdapter(suggestionsList, new OnSuggestionActionListener() {
+                @Override
+                public void onAddClick(FriendRepository.UserSearchItem item) {
+                    boolean sent = friendRepository.sendFriendRequest(currentUserId, item.userId);
+                    if (sent) {
+                        Toasty.success(TrouverAmisActivity.this, getString(R.string.friend_invitation_sent_toast), Toasty.LENGTH_SHORT).show();
+                        item.requestSent = true;
+                        suggestionsAdapter.notifyDataSetChanged();
+                    } else {
+                        Toasty.error(TrouverAmisActivity.this, getString(R.string.friend_send_error_toast), Toasty.LENGTH_SHORT).show();
+                    }
+                }
+
+                @Override
+                public void onCancelClick(FriendRepository.UserSearchItem item) {
+                    boolean canceled = friendRepository.cancelFriendRequest(currentUserId, item.userId);
+                    if (canceled) {
+                        Toasty.info(TrouverAmisActivity.this, getString(R.string.friend_request_canceled_toast), Toasty.LENGTH_SHORT).show();
+                        item.requestSent = false;
+                        suggestionsAdapter.notifyDataSetChanged();
+                    } else {
+                        Toasty.error(TrouverAmisActivity.this, getString(R.string.friend_cancel_error_toast), Toasty.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            rvSuggestions.setAdapter(suggestionsAdapter);
+        }
 
         etSearchUsersToBefriend.addTextChangedListener(new TextWatcher() {
             @Override
@@ -150,8 +181,29 @@ public class TrouverAmisActivity extends AppCompatActivity {
         } else {
             searchUsers("");
         }
+        loadSuggestions();
     }
 
+    /**
+     * Charge les suggestions d'amis aléatoires ou basées sur des affinités pour l'utilisateur.
+     */
+    private void loadSuggestions() {
+        if (friendRepository == null || rvSuggestions == null) return;
+        List<FriendRepository.UserSearchItem> suggestions = friendRepository.getRandomSuggestions(currentUserId, 10);
+        suggestionsList.clear();
+        suggestionsList.addAll(suggestions);
+        if (suggestionsAdapter != null) suggestionsAdapter.notifyDataSetChanged();
+
+        if (suggestions.isEmpty()) {
+            if (llSuggestions != null) llSuggestions.setVisibility(View.GONE);
+        } else {
+            if (llSuggestions != null) llSuggestions.setVisibility(View.VISIBLE);
+        }
+    }
+
+    /**
+     * Vérifie et demande la permission d'accéder aux contacts du carnet d'adresses du téléphone.
+     */
     private void checkAndSyncContacts() {
         if (checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{android.Manifest.permission.READ_CONTACTS}, 105);
@@ -167,15 +219,18 @@ public class TrouverAmisActivity extends AppCompatActivity {
             if (grantResults.length > 0 && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
                 loadAndDisplayPhonebookContacts();
             } else {
-                Toasty.warning(this, "Permission d'accès aux contacts refusée", Toasty.LENGTH_SHORT).show();
+                Toasty.warning(this, getString(R.string.permission_contacts_denied_toast), Toasty.LENGTH_SHORT).show();
             }
         }
     }
 
+    /**
+     * Charge et analyse les contacts du téléphone pour suggérer les utilisateurs inscrits sur l'application.
+     */
     private void loadAndDisplayPhonebookContacts() {
         List<ContactSyncHelper.PhoneContactItem> matchedList = ContactSyncHelper.matchContactsWithAppUsers(this, currentUserId);
         if (matchedList.isEmpty()) {
-            Toasty.info(this, "Aucun contact trouvé dans le répertoire", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.contacts_none_found_toast), android.widget.Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -194,7 +249,7 @@ public class TrouverAmisActivity extends AppCompatActivity {
         List<ContactSyncHelper.PhoneContactItem> combinedList = new ArrayList<>();
 
         for (ContactSyncHelper.PhoneContactItem c : appContacts) {
-            displayTitles.add("🟢 " + c.contactName + " (Sur BaobabTD)");
+            displayTitles.add("🟢 " + c.contactName + getString(R.string.contact_on_app_suffix));
             combinedList.add(c);
         }
 
@@ -204,12 +259,12 @@ public class TrouverAmisActivity extends AppCompatActivity {
         }
 
         new androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("📱 Contacts du téléphone (" + matchedList.size() + ")")
+                .setTitle(getString(R.string.contacts_dialog_title_format, matchedList.size()))
                 .setItems(displayTitles.toArray(new String[0]), (dialog, which) -> {
                     ContactSyncHelper.PhoneContactItem selected = combinedList.get(which);
                     if (selected.isRegisteredOnApp && selected.matchedUser != null) {
                         User u = selected.matchedUser;
-                        String[] actions = {"💬 Discuter", "📞 Appeler", "👤 Voir le profil", "➕ Ajouter en ami"};
+                        String[] actions = {getString(R.string.contact_action_chat), getString(R.string.contact_action_call), getString(R.string.contact_action_view_profile), getString(R.string.contact_action_add_friend)};
                         new androidx.appcompat.app.AlertDialog.Builder(this)
                                 .setTitle(selected.contactName)
                                 .setItems(actions, (dialog2, whichAction) -> {
@@ -223,41 +278,42 @@ public class TrouverAmisActivity extends AppCompatActivity {
                                         intent.putExtra("receiver_profile_image", u.getProfileImage());
                                         startActivity(intent);
                                     } else if (whichAction == 1) {
-                                        Intent intent = new Intent(TrouverAmisActivity.this, CallActivity.class);
-                                        intent.putExtra("target_id", u.getId());
-                                        intent.putExtra("target_name", u.getName());
-                                        intent.putExtra("is_outgoing", true);
-                                        startActivity(intent);
+                                        Toasty.info(TrouverAmisActivity.this, getString(R.string.callback_config_toast), Toasty.LENGTH_SHORT).show();
                                     } else if (whichAction == 2) {
-                                        td.teladoum.baobab.utils.NavigationHelper.openUserProfile(TrouverAmisActivity.this, u.getId());
+                                        Intent intent = new Intent(TrouverAmisActivity.this, UserPageActivity.class);
+                                        intent.putExtra("user_id", u.getId());
+                                        startActivity(intent);
                                     } else if (whichAction == 3) {
                                         friendRepository.sendFriendRequest(currentUserId, u.getId());
-                                        Toasty.success(TrouverAmisActivity.this, "Invitation envoyée à " + u.getName(), Toasty.LENGTH_SHORT).show();
+                                        Toasty.success(TrouverAmisActivity.this, getString(R.string.friend_invitation_sent_to_format, u.getName()), Toasty.LENGTH_SHORT).show();
                                     }
                                 })
                                 .show();
                     } else {
                         new androidx.appcompat.app.AlertDialog.Builder(this)
-                                .setTitle("Inviter " + selected.contactName)
-                                .setMessage("Ce contact n'est pas encore inscrit sur BaobabTD. Voulez-vous lui envoyer une invitation ?")
-                                .setPositiveButton("Inviter 📩", (dialog2, which2) -> {
+                                .setTitle(getString(R.string.contact_invite_title_format, selected.contactName))
+                                .setMessage(getString(R.string.contact_not_registered_msg))
+                                .setPositiveButton(getString(R.string.contact_btn_invite), (dialog2, which2) -> {
                                     try {
                                         Intent sendIntent = new Intent(Intent.ACTION_SEND);
                                         sendIntent.setType("text/plain");
-                                        sendIntent.putExtra(Intent.EXTRA_TEXT, "Rejoins-moi sur BaobabTD ! Télécharge l'application ici : https://play.google.com/store/apps/details?id=" + getPackageName());
-                                        startActivity(Intent.createChooser(sendIntent, "Inviter via"));
+                                        sendIntent.putExtra(Intent.EXTRA_TEXT, getString(R.string.contact_invite_sms_format, getPackageName()));
+                                        startActivity(Intent.createChooser(sendIntent, getString(R.string.share_via)));
                                     } catch (Exception e) {
-                                        Toasty.error(TrouverAmisActivity.this, "Erreur d'envoi d'invitation", Toasty.LENGTH_SHORT).show();
+                                        Toasty.error(TrouverAmisActivity.this, getString(R.string.contact_invite_error_toast), Toasty.LENGTH_SHORT).show();
                                     }
                                 })
-                                .setNegativeButton("Annuler", null)
+                                .setNegativeButton(android.R.string.cancel, null)
                                 .show();
                     }
                 })
-                .setNegativeButton("Fermer", null)
+                .setNegativeButton(R.string.close, null)
                 .show();
     }
 
+    /**
+     * Effectue une recherche d'utilisateurs par nom ou identifiant dans la base de données.
+     */
     private void searchUsers(String query) {
         List<FriendRepository.UserSearchItem> results = friendRepository.searchUsersToBefriend(currentUserId, query);
         userList.clear();
@@ -296,7 +352,7 @@ public class TrouverAmisActivity extends AppCompatActivity {
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             FriendRepository.UserSearchItem item = list.get(position);
 
-            holder.tvUserSearchName.setText(item.name != null ? item.name : "Utilisateur");
+            holder.tvUserSearchName.setText(item.name != null ? item.name : holder.itemView.getContext().getString(R.string.default_user_name));
 
             String avatarUrl = item.profileImage;
             if (avatarUrl == null || avatarUrl.trim().isEmpty()) {
@@ -309,7 +365,11 @@ public class TrouverAmisActivity extends AppCompatActivity {
             ImageUtils.loadProfileImage(holder.itemView.getContext(), avatarUrl, holder.imgUserSearchAvatar);
 
             View.OnClickListener profileClickListener = v -> {
-                td.teladoum.baobab.utils.NavigationHelper.openUserProfile(v.getContext(), item.userId);
+                Intent intent = new Intent(v.getContext(), UserPageActivity.class);
+                intent.putExtra("user_id", item.userId);
+                intent.putExtra("user_name", item.name);
+                intent.putExtra("user_profile_image", item.profileImage);
+                v.getContext().startActivity(intent);
             };
 
             holder.imgUserSearchAvatar.setOnClickListener(profileClickListener);
@@ -320,40 +380,42 @@ public class TrouverAmisActivity extends AppCompatActivity {
             int currentUserId = sessionManager.getUserId();
             FriendRepository.FriendRequestItem incomingReq = friendRepo.getIncomingRequestFromUser(currentUserId, item.userId);
 
+            boolean isAlreadyFriend = item.isFriend || friendRepo.isFriend(currentUserId, item.userId);
+
             if (incomingReq != null) {
-                holder.btnAddFriend.setText("Accepter");
+                holder.btnAddFriend.setText(R.string.accept);
                 holder.btnAddFriend.setEnabled(true);
                 holder.btnAddFriend.setTextColor(Color.WHITE);
                 holder.btnAddFriend.setVisibility(View.VISIBLE);
                 holder.btnAddFriend.setOnClickListener(v -> {
                     friendRepo.acceptFriendRequest(incomingReq.requestId, incomingReq.senderId, incomingReq.receiverId);
-                    Toasty.success(holder.itemView.getContext(), "Demande acceptée !", android.widget.Toast.LENGTH_SHORT).show();
+                    Toasty.success(holder.itemView.getContext(), holder.itemView.getContext().getString(R.string.toast_request_accepted), android.widget.Toast.LENGTH_SHORT).show();
                     item.isFriend = true;
                     notifyItemChanged(position);
                 });
                 if (holder.btnCancelRequest != null) {
-                    holder.btnCancelRequest.setText("Refuser");
+                    holder.btnCancelRequest.setText(R.string.decline);
                     holder.btnCancelRequest.setVisibility(View.VISIBLE);
                     holder.btnCancelRequest.setOnClickListener(v -> {
                         friendRepo.declineFriendRequest(incomingReq.requestId);
-                        Toasty.info(holder.itemView.getContext(), "Demande refusée", android.widget.Toast.LENGTH_SHORT).show();
+                        Toasty.info(holder.itemView.getContext(), holder.itemView.getContext().getString(R.string.toast_request_declined), android.widget.Toast.LENGTH_SHORT).show();
                         notifyItemChanged(position);
                     });
                 }
-            } else if (item.isFriend) {
-                holder.btnAddFriend.setText("Déjà amis");
+            } else if (isAlreadyFriend) {
+                holder.btnAddFriend.setText(R.string.already_friends);
                 holder.btnAddFriend.setEnabled(false);
                 holder.btnAddFriend.setTextColor(Color.GRAY);
                 holder.btnAddFriend.setVisibility(View.VISIBLE);
                 if (holder.btnCancelRequest != null) holder.btnCancelRequest.setVisibility(View.GONE);
             } else if (item.requestSent) {
-                holder.btnAddFriend.setText("Demande d'ami envoyée");
+                holder.btnAddFriend.setText(R.string.friend_request_sent);
                 holder.btnAddFriend.setEnabled(false);
-                holder.btnAddFriend.setTextColor(Color.parseColor("#43A047"));
+                holder.btnAddFriend.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_green_action));
                 holder.btnAddFriend.setVisibility(View.VISIBLE);
 
                 if (holder.btnCancelRequest != null) {
-                    holder.btnCancelRequest.setText("Annuler");
+                    holder.btnCancelRequest.setText(R.string.cancel);
                     holder.btnCancelRequest.setVisibility(View.VISIBLE);
                     holder.btnCancelRequest.setOnClickListener(v -> {
                         if (listener != null) {
@@ -362,7 +424,7 @@ public class TrouverAmisActivity extends AppCompatActivity {
                     });
                 }
             } else {
-                holder.btnAddFriend.setText("Ajouter");
+                holder.btnAddFriend.setText(R.string.add);
                 holder.btnAddFriend.setEnabled(true);
                 holder.btnAddFriend.setTextColor(Color.WHITE);
                 holder.btnAddFriend.setVisibility(View.VISIBLE);
@@ -370,6 +432,124 @@ public class TrouverAmisActivity extends AppCompatActivity {
                     if (listener != null) {
                         listener.onAddClick(item);
                     }
+                });
+                if (holder.btnCancelRequest != null) holder.btnCancelRequest.setVisibility(View.GONE);
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            return list.size();
+        }
+
+        static class ViewHolder extends RecyclerView.ViewHolder {
+            ImageView imgUserSearchAvatar;
+            TextView tvUserSearchName;
+            Button btnAddFriend;
+            Button btnCancelRequest;
+
+            public ViewHolder(@NonNull View itemView) {
+                super(itemView);
+                imgUserSearchAvatar = itemView.findViewById(R.id.imgUserSearchAvatar);
+                tvUserSearchName = itemView.findViewById(R.id.tvUserSearchName);
+                btnAddFriend = itemView.findViewById(R.id.btnAddFriend);
+                btnCancelRequest = itemView.findViewById(R.id.btnCancelRequest);
+            }
+        }
+    }
+
+    private interface OnSuggestionActionListener {
+        void onAddClick(FriendRepository.UserSearchItem item);
+        void onCancelClick(FriendRepository.UserSearchItem item);
+    }
+
+    private static class SuggestionsAdapter extends RecyclerView.Adapter<SuggestionsAdapter.ViewHolder> {
+        private final List<FriendRepository.UserSearchItem> list;
+        private final OnSuggestionActionListener listener;
+
+        public SuggestionsAdapter(List<FriendRepository.UserSearchItem> list, OnSuggestionActionListener listener) {
+            this.list = list;
+            this.listener = listener;
+        }
+
+        @NonNull
+        @Override
+        public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View v = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_friend_suggestion_card, parent, false);
+            return new ViewHolder(v);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+            FriendRepository.UserSearchItem item = list.get(position);
+            holder.tvUserSearchName.setText(item.name != null ? item.name : holder.itemView.getContext().getString(R.string.default_user));
+
+            String avatarUrl = item.profileImage;
+            if (avatarUrl == null || avatarUrl.trim().isEmpty()) {
+                UserRepository uRepo = new UserRepository(holder.itemView.getContext());
+                User u = uRepo.getUserById(item.userId);
+                if (u != null && u.getProfileImage() != null && !u.getProfileImage().trim().isEmpty()) {
+                    avatarUrl = u.getProfileImage();
+                }
+            }
+            ImageUtils.loadProfileImage(holder.itemView.getContext(), avatarUrl, holder.imgUserSearchAvatar);
+
+            View.OnClickListener profileClickListener = v -> {
+                Intent intent = new Intent(v.getContext(), UserPageActivity.class);
+                intent.putExtra("user_id", item.userId);
+                intent.putExtra("user_name", item.name);
+                intent.putExtra("user_profile_image", item.profileImage);
+                v.getContext().startActivity(intent);
+            };
+
+            holder.imgUserSearchAvatar.setOnClickListener(profileClickListener);
+            holder.tvUserSearchName.setOnClickListener(profileClickListener);
+
+            FriendRepository friendRepo = new FriendRepository(holder.itemView.getContext());
+            SessionManager sessionManager = new SessionManager(holder.itemView.getContext());
+            int currentUserId = sessionManager.getUserId();
+            FriendRepository.FriendRequestItem incomingReq = friendRepo.getIncomingRequestFromUser(currentUserId, item.userId);
+            boolean isAlreadyFriend = item.isFriend || friendRepo.isFriend(currentUserId, item.userId);
+
+            if (incomingReq != null) {
+                holder.btnAddFriend.setText(R.string.accept);
+                holder.btnAddFriend.setEnabled(true);
+                holder.btnAddFriend.setTextColor(Color.WHITE);
+                holder.btnAddFriend.setOnClickListener(v -> {
+                    friendRepo.acceptFriendRequest(incomingReq.requestId, incomingReq.senderId, incomingReq.receiverId);
+                    Toasty.success(holder.itemView.getContext(), holder.itemView.getContext().getString(R.string.toast_request_accepted), android.widget.Toast.LENGTH_SHORT).show();
+                    list.remove(position);
+                    notifyItemRemoved(position);
+                });
+                if (holder.btnCancelRequest != null) {
+                    holder.btnCancelRequest.setText(R.string.decline);
+                    holder.btnCancelRequest.setVisibility(View.VISIBLE);
+                    holder.btnCancelRequest.setOnClickListener(v -> {
+                        friendRepo.declineFriendRequest(incomingReq.requestId);
+                        Toasty.info(holder.itemView.getContext(), holder.itemView.getContext().getString(R.string.toast_request_declined), android.widget.Toast.LENGTH_SHORT).show();
+                        list.remove(position);
+                        notifyItemRemoved(position);
+                    });
+                }
+            } else if (isAlreadyFriend) {
+                holder.btnAddFriend.setText(R.string.already_friends);
+                holder.btnAddFriend.setEnabled(false);
+                holder.btnAddFriend.setTextColor(Color.GRAY);
+                if (holder.btnCancelRequest != null) holder.btnCancelRequest.setVisibility(View.GONE);
+            } else if (item.requestSent) {
+                holder.btnAddFriend.setText(R.string.cancel);
+                holder.btnAddFriend.setEnabled(true);
+                holder.btnAddFriend.setTextColor(Color.RED);
+                holder.btnAddFriend.setOnClickListener(v -> {
+                    if (listener != null) listener.onCancelClick(item);
+                });
+                if (holder.btnCancelRequest != null) holder.btnCancelRequest.setVisibility(View.GONE);
+            } else {
+                holder.btnAddFriend.setText(R.string.add);
+                holder.btnAddFriend.setEnabled(true);
+                holder.btnAddFriend.setTextColor(Color.WHITE);
+                holder.btnAddFriend.setOnClickListener(v -> {
+                    if (listener != null) listener.onAddClick(item);
                 });
                 if (holder.btnCancelRequest != null) holder.btnCancelRequest.setVisibility(View.GONE);
             }

@@ -78,8 +78,13 @@ public class AcceuilViewModel extends AndroidViewModel {
         loadUserAvatar(currentUserId);
         listenToSystemAnnouncements();
 
+        notificationRepository.loadNotificationsFromCloud(currentUserId, () -> updateNotificationCount(currentUserId));
+        td.teladoum.baobab.repositories.ConversationRepository convRepo = new td.teladoum.baobab.repositories.ConversationRepository(getApplication());
+        convRepo.syncConversationsFromCloud(currentUserId, () -> updateNotificationCount(currentUserId));
+
         PostRepository.loadAllPostsFromCloud(getApplication(), () -> loadPosts(currentUserId));
-        storyRepository.loadStoriesPage(20, () -> loadStories(currentUserId));
+        storyRepository.loadStoriesFromCloud(() -> loadStories(currentUserId));
+        userRepository.syncAllUsersFromCloud(() -> loadStories(currentUserId));
     }
 
     public void loadPosts(int currentUserId) {
@@ -88,7 +93,7 @@ public class AcceuilViewModel extends AndroidViewModel {
     }
 
     public void loadStories(int currentUserId) {
-        List<UserStoryGroup> allGroups = storyRepository.getGroupedRecentStories();
+        List<UserStoryGroup> allGroups = storyRepository.getGroupedRecentStories(currentUserId);
         List<UserStoryGroup> friendGroups = new ArrayList<>();
         UserStoryGroup ownGroup = null;
 

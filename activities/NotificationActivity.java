@@ -5,6 +5,7 @@ import android.os.Bundle;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -26,8 +27,12 @@ import td.teladoum.baobab.repositories.NotificationRepository;
 import td.teladoum.baobab.utils.SessionManager;
 
 /**
- * Activité affichant la liste des notifications reçues pour les commentaires et réactions.
- * Permet d'ouvrir le post concerné et de marquer les notifications comme lues.
+ * 📚 [GUIDE PÉDAGOGIQUE - NotificationActivity]
+ * Cette activité gère l'affichage et la gestion des notifications (likes, commentaires, demandes d'amis).
+ * Elle intègre :
+ * - Un RecyclerView pour afficher la liste avec le pattern MVVM (ViewModel).
+ * - Un SwipeRefreshLayout pour actualiser les notifications en tirant vers le bas.
+ * - La gestion des clics pour rediriger l'utilisateur vers la publication ou l'écran concerné.
  */
 public class NotificationActivity extends AppCompatActivity {
 
@@ -42,29 +47,20 @@ public class NotificationActivity extends AppCompatActivity {
     private NotificationAdapter adapter;
     private final List<AppNotification> notificationList = new ArrayList<>();
 
+    /**
+     * [CYCLE DE VIE - onCreate]
+     * Initialise l'interface, configure le RecyclerView, observe le ViewModel pour les mises à jour en direct
+     * et gère le rafraîchissement tactile (SwipeRefreshLayout).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_notification);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
-            // true = icônes sombres (pour fond clair), false = icônes blanches (pour fond sombre)
             controller.setAppearanceLightStatusBars(true);
             controller.setAppearanceLightNavigationBars(true);
         }
@@ -73,28 +69,11 @@ public class NotificationActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setTitle(getString(R.string.title_notifications));
         }
 
         sessionManager = new SessionManager(this);
         notificationRepository = new NotificationRepository(this);
-
-        viewModel = new androidx.lifecycle.ViewModelProvider(this).get(td.teladoum.baobab.viewmodels.NotificationViewModel.class);
-        viewModel.getNotificationsLiveData().observe(this, newNotifications -> {
-            notificationList.clear();
-            if (newNotifications != null) {
-                notificationList.addAll(newNotifications);
-            }
-            if (adapter != null) {
-                adapter.notifyDataSetChanged();
-            }
-            boolean isEmpty = notificationList.isEmpty();
-            if (layoutEmptyNotifications != null) {
-                layoutEmptyNotifications.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
-            }
-            if (rvNotifications != null) {
-                rvNotifications.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
-            }
-        });
 
         rvNotifications = findViewById(R.id.rvNotifications);
         layoutEmptyNotifications = findViewById(R.id.layoutEmptyNotifications);
@@ -103,19 +82,18 @@ public class NotificationActivity extends AppCompatActivity {
         rvNotifications.setLayoutManager(new LinearLayoutManager(this));
         rvNotifications.setHasFixedSize(true);
 
-        adapter = new NotificationAdapter(notificationList, notification -> {
-            // Clic sur une notification : Redirection explicite selon le targetType et le type
+        // Configuration de l'adaptateur et de la navigation au clic sur une notification
+        adapter = new NotificationAdapter(this, notificationList, notification -> {
             notificationRepository.markAllAsRead(sessionManager.getUserId());
             String targetType = notification.getTargetType();
             String type = notification.getType();
 
-            // Vérification du type d'interaction (Post, Like, Reaction, Commentaire ou Mention)
+            // Redirection intelligente selon le type de notification (Publication, Ami ou Accueil)
             if ("POST".equalsIgnoreCase(targetType) ||
                     "POST_LIKE".equals(type) ||
                     "POST_REACTION".equals(type) ||
                     "POST_COMMENT".equals(type) ||
                     "COMMENT_MENTION".equals(type)) {
-                // Redirection vers l'activité des commentaires de la publication concernée
                 Intent intent = new Intent(NotificationActivity.this, CommenterActivity.class);
                 intent.putExtra("post_id", notification.getTargetId());
                 startActivity(intent);
@@ -126,10 +104,32 @@ public class NotificationActivity extends AppCompatActivity {
                 Intent intent = new Intent(NotificationActivity.this, AcceuilActivity.class);
                 startActivity(intent);
             }
+        }, () -> {
+            Toasty.info(this, getString(R.string.toast_loading_previous_notifications), Toasty.LENGTH_SHORT).show();
         });
 
         rvNotifications.setAdapter(adapter);
 
+        // Observation du ViewModel (Reactive UI) pour rafraîchir la liste automatiquement
+        viewModel = new androidx.lifecycle.ViewModelProvider(this).get(td.teladoum.baobab.viewmodels.NotificationViewModel.class);
+        viewModel.getNotificationsLiveData().observe(this, newNotifications -> {
+            notificationList.clear();
+            if (newNotifications != null) {
+                notificationList.addAll(newNotifications);
+            }
+            if (adapter != null) {
+                adapter.updateData(notificationList);
+            }
+            boolean isEmpty = notificationList.isEmpty();
+            if (layoutEmptyNotifications != null) {
+                layoutEmptyNotifications.setVisibility(isEmpty ? View.VISIBLE : View.GONE);
+            }
+            if (rvNotifications != null) {
+                rvNotifications.setVisibility(isEmpty ? View.GONE : View.VISIBLE);
+            }
+        });
+
+        // Gestion du geste "Tirer pour rafraîchir" (Swipe to Refresh)
         if (swipeRefreshNotifications != null) {
             swipeRefreshNotifications.setOnRefreshListener(() -> {
                 loadNotifications();
@@ -141,6 +141,10 @@ public class NotificationActivity extends AppCompatActivity {
         td.teladoum.baobab.helpers.BottomNavigationHelper.setupBottomNavigation(this, td.teladoum.baobab.helpers.BottomNavigationHelper.TAB_NOTIFICATIONS);
     }
 
+    /**
+     * [CYCLE DE VIE - onResume]
+     * Recharge les notifications dès que l'utilisateur revient sur l'écran.
+     */
     @Override
     protected void onResume() {
         super.onResume();
@@ -148,13 +152,18 @@ public class NotificationActivity extends AppCompatActivity {
         loadNotifications();
     }
 
+    /**
+     * Charge les notifications depuis la base de données locale, puis synchronise avec le Cloud.
+     */
     private void loadNotifications() {
         if (notificationRepository == null) return;
 
         List<AppNotification> newNotifications = notificationRepository.getNotificationsForUser(sessionManager.getUserId());
         notificationList.clear();
         notificationList.addAll(newNotifications);
-        adapter.notifyDataSetChanged();
+        if (adapter != null) {
+            adapter.updateData(notificationList);
+        }
 
         boolean isEmpty = notificationList.isEmpty();
         if (layoutEmptyNotifications != null) {
@@ -168,7 +177,9 @@ public class NotificationActivity extends AppCompatActivity {
             List<AppNotification> cloudNotifications = notificationRepository.getNotificationsForUser(sessionManager.getUserId());
             notificationList.clear();
             notificationList.addAll(cloudNotifications);
-            adapter.notifyDataSetChanged();
+            if (adapter != null) {
+                adapter.updateData(notificationList);
+            }
 
             boolean empty = notificationList.isEmpty();
             if (layoutEmptyNotifications != null) {
@@ -180,24 +191,37 @@ public class NotificationActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * [MENU D'OPTIONS]
+     * Gonfle le menu de l'action bar (icône de recherche et option "Tout marquer comme lu").
+     */
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0, 2001, 0, "Tout marquer comme lu");
+        menu.add(0, 1001, 0, getString(R.string.action_search))
+                .setIcon(R.drawable.ic_search)
+                .setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS);
+        menu.add(0, 2001, 0, getString(R.string.menu_mark_all_read));
         return true;
     }
 
+    /**
+     * [GESTION DES CLICS DE MENU]
+     * Gère les actions du menu (retour, recherche, tout marquer comme lu).
+     */
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == android.R.id.home) {
             finish();
             return true;
+        } else if (item.getItemId() == 1001) {
+            Toasty.info(this, getString(R.string.toast_notification_search), Toasty.LENGTH_SHORT).show();
+            return true;
         } else if (item.getItemId() == 2001) {
             notificationRepository.markAllAsRead(sessionManager.getUserId());
             loadNotifications();
-            Toasty.success(this, "Toutes les notifications ont été marquées comme lues", Toasty.LENGTH_SHORT).show();
+            Toasty.success(this, getString(R.string.toast_all_notifications_read), Toasty.LENGTH_SHORT).show();
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
-
 }

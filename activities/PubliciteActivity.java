@@ -38,31 +38,29 @@ public class PubliciteActivity extends AppCompatActivity {
     private FrameLayout adNativeContainer;
     private Button btnShowInterstitial;
     private Button btnShowRewarded;
+    private Button btnShowRewardedInterstitial;
+    private Button btnSuivrePub;
+    private Button btnShowNativeAd;
+    private android.widget.LinearLayout llInterstitiel;
+    private android.widget.LinearLayout llNativeAdvanced;
     private TextView tvRewardStatus;
+    private TextView tvRewardedInterstitialStatus;
 
     private UserRepository userRepository;
     private SessionManager sessionManager;
     private int currentUserId;
 
+    /**
+     * Point d'entrée de l'activité publicitaire : initialisation des bannières,
+     * des interstitiels, des récompenses et des annonces natives AdMob.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_publicite);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -90,15 +88,24 @@ public class PubliciteActivity extends AppCompatActivity {
 
         refreshRewardStatusUI();
 
+        TextView espaceSponsore = findViewById(R.id.espaceSponsore);
+        if (espaceSponsore != null) {
+            String userName = sessionManager.getName();
+            if (userName == null || userName.trim().isEmpty()) {
+                userName = getString(R.string.default_cher_utilisateur);
+            }
+            espaceSponsore.setText(getString(R.string.welcome_ecosystem_sponsor, userName));
+        }
+
         btnShowInterstitial.setOnClickListener(v -> {
-            Toasty.info(this, "Chargement de l'annonce...", Toast.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.toast_loading_ad), Toast.LENGTH_SHORT).show();
             AdMobManager.showInterstitialAd(this, () -> {
-                Toasty.success(this, "Merci de soutenir notre application !", Toast.LENGTH_SHORT).show();
+                Toasty.success(this, getString(R.string.toast_ad_support_thanks), Toast.LENGTH_SHORT).show();
             });
         });
 
         btnShowRewarded.setOnClickListener(v -> {
-            Toasty.info(this, "Chargement de la vidéo récompensée...", Toast.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.toast_loading_rewarded_video), Toast.LENGTH_SHORT).show();
             AdMobManager.showRewardedAd(this, rewardItem -> {
                 long now = System.currentTimeMillis();
                 
@@ -118,31 +125,90 @@ public class PubliciteActivity extends AppCompatActivity {
 
                 Toasty.success(
                         this,
-                        "Badge de soutien obtenu (valide 30 jours) ! Total : " + activeBadges + " 🏆",
+                        getString(R.string.reward_badge_success_format, activeBadges),
                         Toast.LENGTH_LONG
                 ).show();
             }, null);
         });
+
+        if (btnSuivrePub != null) {
+            btnSuivrePub.setOnClickListener(v -> btnShowRewarded.performClick());
+        }
+
+        btnShowRewardedInterstitial.setOnClickListener(v -> {
+            Toasty.info(this, getString(R.string.toast_loading_rewarded_interstitial), Toast.LENGTH_SHORT).show();
+            AdMobManager.showRewardedAd(this, rewardItem -> {
+                long now = System.currentTimeMillis();
+                userRepository.addRewardBadge(currentUserId, "REWARDED_INTERSTITIAL");
+                int activeBadges = userRepository.getActiveRewardedInterstitialBadgesCount(currentUserId);
+                sessionManager.saveActiveBadges(currentUserId, activeBadges);
+                FirebaseHelper.getInstance().saveRewardBadgeToFirestore(currentUserId, activeBadges, now);
+
+                refreshRewardStatusUI();
+
+                Toasty.success(
+                        this,
+                        getString(R.string.rewarded_interstitial_badge_success_format, activeBadges),
+                        Toast.LENGTH_LONG
+                ).show();
+            }, null);
+        });
+
+        if (llInterstitiel != null) {
+            llInterstitiel.setOnClickListener(v -> btnShowRewardedInterstitial.performClick());
+        }
+
+        if (btnShowNativeAd != null) {
+            btnShowNativeAd.setOnClickListener(v -> {
+                Toasty.info(this, getString(R.string.toast_native_ad_loading), Toast.LENGTH_SHORT).show();
+                loadNativeAd();
+            });
+        }
+        if (llNativeAdvanced != null) {
+            llNativeAdvanced.setOnClickListener(v -> {
+                if (btnShowNativeAd != null) btnShowNativeAd.performClick();
+            });
+        }
     }
 
+    /**
+     * Met à jour l'interface utilisateur en fonction du statut des récompenses publicitaires de l'utilisateur.
+     */
     private void refreshRewardStatusUI() {
         int activeBadges = userRepository.getActiveRewardBadgesCount(currentUserId);
         sessionManager.saveActiveBadges(currentUserId, activeBadges);
 
         if (tvRewardStatus != null) {
-            tvRewardStatus.setText("Badges actifs (valides 30 jours) : " + activeBadges + " 🏆");
+            tvRewardStatus.setText(getString(R.string.active_badges_format, activeBadges));
+        }
+
+        int activeInterstitialBadges = userRepository.getActiveRewardedInterstitialBadgesCount(currentUserId);
+        if (tvRewardedInterstitialStatus != null) {
+            tvRewardedInterstitialStatus.setText(getString(R.string.rewarded_interstitials_format, activeInterstitialBadges));
         }
     }
 
+    /**
+     * Initialise et lie les vues graphiques de l'activité publicitaire.
+     */
     private void initViews() {
         toolbar = findViewById(R.id.toolbar);
         adBannerContainer = findViewById(R.id.adBannerContainer);
         adNativeContainer = findViewById(R.id.adNativeContainer);
         btnShowInterstitial = findViewById(R.id.btnShowInterstitial);
         btnShowRewarded = findViewById(R.id.btnShowRewarded);
+        btnShowRewardedInterstitial = findViewById(R.id.btnShowRewardedInterstitial);
+        btnSuivrePub = findViewById(R.id.btnSuivrePub);
+        btnShowNativeAd = findViewById(R.id.btnShowNativeAd);
+        llInterstitiel = findViewById(R.id.ll_interstitiel);
+        llNativeAdvanced = findViewById(R.id.ll_native_advanced);
         tvRewardStatus = findViewById(R.id.tvRewardStatus);
+        tvRewardedInterstitialStatus = findViewById(R.id.tvRewardedInterstitialStatus);
     }
 
+    /**
+     * Configure la barre d'outils (Toolbar) avec le titre et le bouton de retour.
+     */
     private void setupToolbar() {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
@@ -151,6 +217,9 @@ public class PubliciteActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Charge et affiche une annonce native avancée AdMob.
+     */
     private void loadNativeAd() {
         AdMobManager.loadNativeAd(this, nativeAd -> {
             if (isFinishing() || isDestroyed() || adNativeContainer == null) return;
@@ -162,6 +231,9 @@ public class PubliciteActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Remplit la vue publicitaire native avec les éléments de l'annonce AdMob (titre, image, CTA).
+     */
     private void populateNativeAdView(NativeAd nativeAd, NativeAdView adView) {
         if (adView == null) return;
 
@@ -228,6 +300,15 @@ public class PubliciteActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         refreshRewardStatusUI();
+
+        TextView espaceSponsore = findViewById(R.id.espaceSponsore);
+        if (espaceSponsore != null) {
+            String userName = sessionManager.getName();
+            if (userName == null || userName.trim().isEmpty()) {
+                userName = getString(R.string.default_cher_utilisateur);
+            }
+            espaceSponsore.setText(getString(R.string.welcome_ecosystem_sponsor, userName));
+        }
         AdMobManager.resumeBannerAd(adBannerContainer);
     }
 
@@ -237,4 +318,3 @@ public class PubliciteActivity extends AppCompatActivity {
         AdMobManager.destroyBannerAd(adBannerContainer);
     }
 }
-

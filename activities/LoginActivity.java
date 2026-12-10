@@ -3,9 +3,15 @@ package td.teladoum.baobab.activities;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.InputType;
+import android.util.Base64;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -16,12 +22,11 @@ import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
-
-import java.util.Locale;
 
 import com.facebook.CallbackManager;
 import com.facebook.FacebookCallback;
@@ -38,11 +43,12 @@ import com.google.android.gms.tasks.Task;
 
 import org.json.JSONObject;
 
+import java.security.MessageDigest;
 import java.util.Arrays;
+import java.util.Locale;
 
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.helpers.LocaleHelper;
 import td.teladoum.baobab.models.User;
 import td.teladoum.baobab.repositories.NotificationRepository;
@@ -57,12 +63,15 @@ import td.teladoum.baobab.utils.SessionManager;
  */
 public class LoginActivity extends AppCompatActivity {
 
-    private EditText etEmail, etPassword;
+    private EditText etLoginEmail, etPassword;
     private CheckBox cbShowPassword;
     private Button btnLogin, btnGoogleLogin;
     private LoginButton btnFacebookLogin;
     private TextView tvRegister, tvForgotPassword;
     private ProgressBar progressBar;
+    private android.widget.LinearLayout phoneLayout;
+    private Button btnSelectCountry;
+    private td.teladoum.baobab.helpers.CountryPhoneHelper.Country selectedCountry = new td.teladoum.baobab.helpers.CountryPhoneHelper.Country("Tchad", "+235", 8);
 
     private td.teladoum.baobab.viewmodels.LoginViewModel loginViewModel;
     private UserRepository userRepository;
@@ -70,6 +79,7 @@ public class LoginActivity extends AppCompatActivity {
 
     private GoogleSignInClient googleSignInClient;
     private CallbackManager callbackManager;
+
 
     private final ActivityResultLauncher<Intent> googleSignInLauncher =
             registerForActivityResult(
@@ -83,9 +93,13 @@ public class LoginActivity extends AppCompatActivity {
                     }
             );
 
+    /**
+     * Point d'entrée de l'activité de connexion : initialisation des vues,
+     * configuration de l'authentification Google/Facebook et des écouteurs.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
@@ -102,23 +116,25 @@ public class LoginActivity extends AppCompatActivity {
             androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(targetMode);
         }
 
+        try {
+            PackageInfo info = getPackageManager().getPackageInfo(
+                    getPackageName(),
+                    PackageManager.GET_SIGNING_CERTIFICATES
+            );
+
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                for (Signature signature : info.signingInfo.getApkContentsSigners()) {
+                    MessageDigest md = MessageDigest.getInstance("SHA");
+                    md.update(signature.toByteArray());
+                    Log.d("FB_HASH", Base64.encodeToString(md.digest(), Base64.DEFAULT));
+                }
+            }
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
         setContentView(R.layout.activity_login);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         TextView btnLangFrench = findViewById(R.id.btnLangFrench);
         TextView btnLangEnglish = findViewById(R.id.btnLangEnglish);
@@ -141,10 +157,50 @@ public class LoginActivity extends AppCompatActivity {
             btnLangChinese.setOnClickListener(v -> changeLanguage("zh"));
         }
 
-        etEmail = findViewById(R.id.etEmail);
-        if (etEmail != null) {
-            etEmail.setHint(getString(R.string.hint_email_or_phone));
+        etLoginEmail = findViewById(R.id.etLoginEmail);
+        if (etLoginEmail != null) {
+            etLoginEmail.setHint(getString(R.string.hint_email_or_phone));
         }
+        phoneLayout = findViewById(R.id.phone_layout);
+        etLoginEmail.addTextChangedListener(new android.text.TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+
+            @Override
+            public void onTextChanged(CharSequence s, int start, int before, int count) {
+                String input = s.toString().trim();
+                if (input.startsWith("00")) {
+                    String corrected = "+" + input.substring(2);
+                    etLoginEmail.setText(corrected);
+                    etLoginEmail.setSelection(corrected.length());
+                    return;
+                }
+
+                boolean isPhone = !input.isEmpty() && !UserRepository.isEmailInput(input) && input.matches("^[0-9+]+$");
+                if (isPhone) {
+                    if (phoneLayout != null) phoneLayout.setVisibility(View.VISIBLE);
+
+                    if (!input.startsWith("+") && input.matches("^(235|237|225|33|221|223|226|227|242|243|32|1)[0-9].*")) {
+                        String corrected = "+" + input;
+                        etLoginEmail.setText(corrected);
+                        etLoginEmail.setSelection(corrected.length());
+                    }
+
+                    td.teladoum.baobab.helpers.CountryPhoneHelper.Country detected = td.teladoum.baobab.helpers.CountryPhoneHelper.detectCountryFromInput(input);
+                    if (detected != null) {
+                        selectedCountry = detected;
+                        if (btnSelectCountry != null) {
+                            btnSelectCountry.setText(detected.name + " (" + detected.code + ")");
+                        }
+                    }
+                } else {
+                    if (phoneLayout != null) phoneLayout.setVisibility(View.GONE);
+                }
+            }
+
+            @Override
+            public void afterTextChanged(android.text.Editable s) {}
+        });
         etPassword = findViewById(R.id.etPassword);
         cbShowPassword = findViewById(R.id.cbShowPassword);
         btnLogin = findViewById(R.id.btnLogin);
@@ -153,31 +209,76 @@ public class LoginActivity extends AppCompatActivity {
         tvRegister = findViewById(R.id.tvRegister);
         tvForgotPassword = findViewById(R.id.tvForgotPassword);
         progressBar = findViewById(R.id.progressBar);
+        btnSelectCountry = findViewById(R.id.btnSelectCountry);
+        if (btnSelectCountry != null) {
+            btnSelectCountry.setOnClickListener(v -> {
+                td.teladoum.baobab.helpers.CountryPhoneHelper.showCountrySelectorDialog(this, country -> {
+                    selectedCountry = country;
+                    btnSelectCountry.setText(country.name + " (" + country.code + ")");
+                    if (etLoginEmail != null) {
+                        etLoginEmail.setText(country.code);
+                        etLoginEmail.setSelection(etLoginEmail.getText().length());
+                    }
+                });
+            });
+        }
 
         loginViewModel = new androidx.lifecycle.ViewModelProvider(this).get(td.teladoum.baobab.viewmodels.LoginViewModel.class);
         loginViewModel.getIsLoadingLiveData().observe(this, isLoading -> {
             if (progressBar != null) progressBar.setVisibility(isLoading ? View.VISIBLE : View.GONE);
             if (btnLogin != null) btnLogin.setEnabled(!isLoading);
+            setFieldsInteractable(!isLoading);
+            if (isLoading) {
+                setAuxiliaryViewsVisibility(View.GONE);
+            }
         });
         loginViewModel.getErrorMessageLiveData().observe(this, msg -> {
             if (msg != null && !msg.isEmpty()) {
                 Toasty.error(this, msg, Toasty.LENGTH_SHORT).show();
+                setAuxiliaryViewsVisibility(View.VISIBLE);
+                setFieldsInteractable(true);
+                if (progressBar != null) progressBar.setVisibility(View.GONE);
             }
         });
         loginViewModel.getLoginSuccessLiveData().observe(this, user -> {
             if (user != null) {
                 checkSuspiciousLogin();
                 checkEmailVerificationOnLogin();
-                Toasty.success(this, "Bienvenue " + user.getName(), Toasty.LENGTH_SHORT).show();
-                startActivity(new Intent(LoginActivity.this, AcceuilActivity.class));
-                finish();
+
+                User loggedUser = null;
+                com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+                if (fbUser != null && fbUser.getEmail() != null) {
+                    String email = fbUser.getEmail();
+                    User dbUser = userRepository.getUserByEmail(email);
+                    if (dbUser != null) {
+                        loggedUser = dbUser;
+                        sessionManager.createSession(dbUser.getId(), dbUser.getName(), dbUser.getEmail(), dbUser.getProfileImage(), fbUser.getUid());
+                        sessionManager.setProfileCreated(true);
+                    } else {
+                        int generatedId = Math.abs(email.toLowerCase().hashCode());
+                        sessionManager.createSession(generatedId, email, email, null, fbUser.getUid());
+                        sessionManager.setProfileCreated(true);
+                    }
+                } else if (sessionManager.getUserId() != -1) {
+                    loggedUser = userRepository.getUserById(sessionManager.getUserId());
+                }
+
+                checkAccountDeletionAndProceed(loggedUser, () -> {
+                    String displayName = user.getUser() != null && user.getUser().getEmail() != null ? user.getUser().getEmail() : "Utilisateur";
+                    Toasty.success(this, "Bienvenue " + displayName, Toast.LENGTH_SHORT).show();
+                    Intent intent = new Intent(LoginActivity.this, AcceuilActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(intent);
+                    finish();
+                });
             }
         });
 
         userRepository = new UserRepository(this);
         sessionManager = new SessionManager(this);
 
-        Button btnBiometricLogin = findViewById(R.id.btnBiometricLogin);
+        int btnBioId = getResources().getIdentifier("btnBiometricLogin", "id", getPackageName());
+        View btnBiometricLogin = btnBioId != 0 ? findViewById(btnBioId) : null;
         if (btnBiometricLogin != null) {
             SharedPreferences sessionPrefs = getSharedPreferences("BaobabSession", MODE_PRIVATE);
             boolean biometricEnabled = sessionPrefs.getBoolean("biometric_login_enabled", false);
@@ -187,7 +288,7 @@ public class LoginActivity extends AppCompatActivity {
                     td.teladoum.baobab.helpers.BiometricHelper.showBiometricPrompt(this, () -> {
                         performBiometricLogin();
                     }, () -> {
-                        Toasty.info(this, "Connexion par empreinte annulée", Toasty.LENGTH_SHORT).show();
+                        Toasty.info(this, getString(R.string.login_biometric_cancelled), Toasty.LENGTH_SHORT).show();
                     });
                 });
             } else {
@@ -215,11 +316,11 @@ public class LoginActivity extends AppCompatActivity {
         });
 
         btnLogin.setOnClickListener(v -> {
-            String identifier = etEmail.getText().toString().trim();
+            String identifier = etLoginEmail.getText().toString().trim();
             String password = etPassword.getText().toString().trim();
 
             if (identifier.isEmpty()) {
-                etEmail.setError(getString(R.string.hint_email_or_phone));
+                etLoginEmail.setError(getString(R.string.hint_email_or_phone));
                 return;
             }
 
@@ -228,6 +329,8 @@ public class LoginActivity extends AppCompatActivity {
                 return;
             }
 
+            setAuxiliaryViewsVisibility(View.GONE);
+            if (progressBar != null) progressBar.setVisibility(View.VISIBLE);
             loginViewModel.login(identifier, password);
         });
 
@@ -237,12 +340,18 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Appelée au démarrage de l'activité, déclenche la vérification de connexion automatique.
+     */
     @Override
     protected void onStart() {
         super.onStart();
         checkAndAutoLogin();
     }
 
+    /**
+     * Vérifie si une session valide existe déjà pour connecter automatiquement l'utilisateur.
+     */
     private void checkAndAutoLogin() {
         if (sessionManager == null || userRepository == null) return;
 
@@ -250,36 +359,43 @@ public class LoginActivity extends AppCompatActivity {
         if (sessionManager.isLoggedIn() || fbUser != null) {
             if (fbUser != null && (!sessionManager.isLoggedIn() || sessionManager.getUserId() == -1)) {
                 String email = fbUser.getEmail();
+                String fbUid = fbUser.getUid();
                 if (email != null && !email.trim().isEmpty()) {
                     User user = userRepository.getUserByEmail(email);
                     if (user != null) {
-                        sessionManager.createSession(user.getId(), user.getName(), user.getEmail(), user.getProfileImage());
+                        sessionManager.createSession(user.getId(), user.getName(), user.getEmail(), user.getProfileImage(), fbUid);
                     } else {
                         String displayName = fbUser.getDisplayName() != null ? fbUser.getDisplayName() : email;
                         String photoUrl = fbUser.getPhotoUrl() != null ? fbUser.getPhotoUrl().toString() : null;
                         User socialUser = userRepository.findOrCreateSocialUser(email, displayName, photoUrl);
                         if (socialUser != null) {
-                            sessionManager.createSession(socialUser.getId(), socialUser.getName(), socialUser.getEmail(), socialUser.getProfileImage());
+                            sessionManager.createSession(socialUser.getId(), socialUser.getName(), socialUser.getEmail(), socialUser.getProfileImage(), fbUid);
                         }
                     }
                 }
             }
             if (sessionManager.isLoggedIn() && sessionManager.getUserId() != -1) {
-                Intent intent = new Intent(LoginActivity.this, AcceuilActivity.class);
-                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                startActivity(intent);
-                finish();
+                User user = userRepository.getUserById(sessionManager.getUserId());
+                checkAccountDeletionAndProceed(user, () -> {
+                    Intent intent = new Intent(LoginActivity.this, AcceuilActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(intent);
+                    finish();
+                });
             }
         }
     }
 
+    /**
+     * Affiche la boîte de dialogue de récupération de mot de passe oublié par e-mail.
+     */
     private void showForgotPasswordDialog() {
         EditText etResetEmail = new EditText(this);
         etResetEmail.setHint("Entrez votre adresse email");
 
         new AlertDialog.Builder(this)
-                .setTitle("Mot de passe oublié ?")
-                .setMessage("Entrez l'adresse email de votre compte pour réinitialiser votre mot de passe.")
+                .setTitle(getString(R.string.login_forgot_password_title))
+                .setMessage(getString(R.string.login_forgot_password_msg))
                 .setView(etResetEmail)
                 .setPositiveButton("Continuer", (dialog, which) -> {
                     String resetEmail = etResetEmail.getText().toString().trim();
@@ -299,37 +415,40 @@ public class LoginActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * Affiche le formulaire de réinitialisation du mot de passe.
+     */
     private void showResetPasswordFormDialog(String email) {
         android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
         layout.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.setPadding(32, 16, 32, 16);
 
         EditText etNewPass = new EditText(this);
-        etNewPass.setHint("Nouveau mot de passe");
+        etNewPass.setHint(getString(R.string.login_new_password_hint));
         etNewPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
         EditText etConfirmPass = new EditText(this);
-        etConfirmPass.setHint("Confirmer le mot de passe");
+        etConfirmPass.setHint(getString(R.string.hint_confirm_password));
         etConfirmPass.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
         layout.addView(etNewPass);
         layout.addView(etConfirmPass);
 
         new AlertDialog.Builder(this)
-                .setTitle("Réinitialiser le mot de passe")
-                .setMessage("Compte: " + email)
+                .setTitle(getString(R.string.login_reset_password_title))
+                .setMessage(getString(R.string.login_account_prefix) + email)
                 .setView(layout)
-                .setPositiveButton("Réinitialiser", (dialog, which) -> {
+                .setPositiveButton(getString(R.string.login_btn_reset), (dialog, which) -> {
                     String np = etNewPass.getText().toString().trim();
                     String cp = etConfirmPass.getText().toString().trim();
 
                     if (np.isEmpty() || np.length() < 4) {
-                        Toasty.warning(this, "Le mot de passe doit faire au moins 4 caractères", Toasty.LENGTH_SHORT).show();
+                        Toasty.warning(this, getString(R.string.toast_password_too_short), Toasty.LENGTH_SHORT).show();
                         return;
                     }
 
                     if (!np.equals(cp)) {
-                        Toasty.error(this, "Les mots de passe ne correspondent pas", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.toast_passwords_dont_match), Toasty.LENGTH_SHORT).show();
                         return;
                     }
 
@@ -338,16 +457,19 @@ public class LoginActivity extends AppCompatActivity {
                         String hashed = PasswordUtils.hashPassword(np);
                         boolean updated = userRepository.updateUserPassword(user.getId(), hashed);
                         if (updated) {
-                            Toasty.success(this, "Mot de passe réinitialisé avec succès", Toasty.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.toast_password_reset_success), Toasty.LENGTH_SHORT).show();
                         } else {
-                            Toasty.error(this, "Erreur de réinitialisation", Toasty.LENGTH_SHORT).show();
+                            Toasty.error(this, getString(R.string.toast_password_reset_error), Toasty.LENGTH_SHORT).show();
                         }
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
+    /**
+     * Configure les options et le client de connexion avec Google Sign-In.
+     */
     private void setupGoogleSignIn() {
         GoogleSignInOptions.Builder gsoBuilder = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
                 .requestEmail()
@@ -371,6 +493,9 @@ public class LoginActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Traite le résultat de la tentative de connexion Google Sign-In.
+     */
     private void handleGoogleSignInResult(Task<GoogleSignInAccount> completedTask) {
         try {
             GoogleSignInAccount account = completedTask.getResult(ApiException.class);
@@ -384,39 +509,46 @@ public class LoginActivity extends AppCompatActivity {
                 if (email != null && !email.isEmpty()) {
                     onGoogleSignInSuccess(email, firstName, lastName, displayName, photoUrl);
                 } else {
-                    Toasty.warning(this, "Impossible de récupérer l'email Google", Toast.LENGTH_SHORT).show();
+                    Toasty.warning(this, getString(R.string.toast_google_email_error), Toast.LENGTH_SHORT).show();
                 }
             }
         } catch (ApiException e) {
             int statusCode = e.getStatusCode();
             if (statusCode == 12500 || statusCode == 10) {
-                Toasty.error(this, "Erreur Google (" + statusCode + ") : L'empreinte SHA-1 de l'application doit être ajoutée sur Firebase Console.", Toasty.LENGTH_LONG).show();
+                Toasty.error(this, getString(R.string.login_google_sha1_error, statusCode), Toasty.LENGTH_LONG).show();
             } else if (statusCode == 12501) {
-                Toasty.info(this, "Connexion Google annulée", Toasty.LENGTH_SHORT).show();
+                Toasty.info(this, getString(R.string.toast_fb_login_cancelled), Toast.LENGTH_SHORT).show();
             } else {
-                Toasty.error(this, "Connexion Google indisponible (Code: " + statusCode + ")", Toasty.LENGTH_SHORT).show();
+                Toasty.error(this, getString(R.string.login_google_unavailable, statusCode), Toast.LENGTH_SHORT).show();
             }
         }
     }
 
+    /**
+     * Gère le succès de la connexion Google et enregistre ou connecte l'utilisateur.
+     */
     private void onGoogleSignInSuccess(String email, String firstName, String lastName, String displayName, String photoUrl) {
-        User existingUser = userRepository.getUserByEmail(email);
-        boolean isProfileComplete = existingUser != null &&
-                ((existingUser.getDob() != null && !existingUser.getDob().trim().isEmpty()) ||
-                        (existingUser.getCountry() != null && !existingUser.getCountry().trim().isEmpty()));
+        String name = displayName != null && !displayName.trim().isEmpty() ? displayName : ((firstName != null ? firstName : "") + " " + (lastName != null ? lastName : "")).trim();
+        if (name.isEmpty()) name = getString(R.string.login_google_user_default);
 
-        if (existingUser != null && isProfileComplete) {
+        User user = userRepository.findOrCreateSocialUser(email, name, photoUrl);
+        boolean isProfileComplete = user != null &&
+                ((user.getDob() != null && !user.getDob().trim().isEmpty()) ||
+                        (user.getCountry() != null && !user.getCountry().trim().isEmpty()));
+
+        if (user != null && isProfileComplete) {
             NotificationRepository notificationRepo = new NotificationRepository(this);
-            notificationRepo.clearNotificationsForOtherUsers(existingUser.getId());
+            notificationRepo.clearNotificationsForOtherUsers(user.getId());
 
             sessionManager.createSession(
-                    existingUser.getId(),
-                    existingUser.getName(),
-                    existingUser.getEmail(),
-                    existingUser.getProfileImage()
+                    user.getId(),
+                    user.getName(),
+                    user.getEmail(),
+                    user.getProfileImage()
             );
+            sessionManager.setProfileCreated(true);
 
-            Toasty.success(this, "Bienvenue " + existingUser.getName(), Toast.LENGTH_SHORT).show();
+            Toasty.success(this, "Bienvenue " + user.getName(), Toast.LENGTH_SHORT).show();
             startActivity(new Intent(LoginActivity.this, AcceuilActivity.class));
             finish();
         } else {
@@ -430,6 +562,9 @@ public class LoginActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Configure le SDK de connexion Facebook pour l'authentification sociale.
+     */
     private void setupFacebookLogin() {
         try {
             if (btnFacebookLogin != null) {
@@ -442,59 +577,67 @@ public class LoginActivity extends AppCompatActivity {
             btnFacebookLogin.registerCallback(callbackManager, new FacebookCallback<LoginResult>() {
                 @Override
                 public void onSuccess(LoginResult loginResult) {
-                    GraphRequest request = GraphRequest.newMeRequest(
-                            loginResult.getAccessToken(),
-                            (object, response) -> {
-                                try {
-                                    String email = null;
-                                    String name = "Utilisateur Facebook";
-                                    String photoUrl = null;
+                    com.google.firebase.auth.AuthCredential credential = com.google.firebase.auth.FacebookAuthProvider.getCredential(loginResult.getAccessToken().getToken());
+                    com.google.firebase.auth.FirebaseAuth.getInstance().signInWithCredential(credential)
+                            .addOnCompleteListener(task -> {
+                                if (task.isSuccessful()) {
+                                    GraphRequest request = GraphRequest.newMeRequest(
+                                            loginResult.getAccessToken(),
+                                            (object, response) -> {
+                                                try {
+                                                    String email = null;
+                                                    String name = getString(R.string.login_facebook_user_default);
+                                                    String photoUrl = null;
 
-                                    if (object != null) {
-                                        if (object.has("email")) {
-                                            email = object.getString("email");
-                                        }
-                                        if (object.has("name")) {
-                                            name = object.getString("name");
-                                        }
-                                        if (object.has("picture")) {
-                                            JSONObject pictureData = object.getJSONObject("picture").optJSONObject("data");
-                                            if (pictureData != null && pictureData.has("url")) {
-                                                photoUrl = pictureData.getString("url");
+                                                    if (object != null) {
+                                                        if (object.has("email")) {
+                                                            email = object.getString("email");
+                                                        }
+                                                        if (object.has("name")) {
+                                                            name = object.getString("name");
+                                                        }
+                                                        if (object.has("picture")) {
+                                                            JSONObject pictureData = object.getJSONObject("picture").optJSONObject("data");
+                                                            if (pictureData != null && pictureData.has("url")) {
+                                                                photoUrl = pictureData.getString("url");
+                                                            }
+                                                        }
+                                                    }
+
+                                                    if (email == null || email.isEmpty()) {
+                                                        email = "fb_" + loginResult.getAccessToken().getUserId() + "@facebook.com";
+                                                    }
+
+                                                    onSocialLoginSuccess(email, name, photoUrl);
+
+                                                } catch (Exception e) {
+                                                    Toast.makeText(LoginActivity.this, getString(R.string.login_facebook_profile_error), Toast.LENGTH_SHORT).show();
+                                                }
                                             }
-                                        }
-                                    }
+                                    );
 
-                                    if (email == null || email.isEmpty()) {
-                                        email = "fb_" + loginResult.getAccessToken().getUserId() + "@facebook.com";
-                                    }
-
-                                    onSocialLoginSuccess(email, name, photoUrl);
-
-                                } catch (Exception e) {
-                                    Toast.makeText(LoginActivity.this, "Erreur de traitement profil Facebook", Toast.LENGTH_SHORT).show();
+                                    Bundle parameters = new Bundle();
+                                    parameters.putString("fields", "id,name,email,picture.type(large)");
+                                    request.setParameters(parameters);
+                                    request.executeAsync();
+                                } else {
+                                    Toasty.error(LoginActivity.this, getString(R.string.login_facebook_auth_error_format, (task.getException() != null ? task.getException().getMessage() : "")), Toasty.LENGTH_SHORT).show();
                                 }
-                            }
-                    );
-
-                    Bundle parameters = new Bundle();
-                    parameters.putString("fields", "id,name,email,picture.type(large)");
-                    request.setParameters(parameters);
-                    request.executeAsync();
+                            });
                 }
 
                 @Override
                 public void onCancel() {
-                    Toasty.warning(LoginActivity.this, "Connexion Facebook annulée", Toasty.LENGTH_SHORT).show();
+                    Toasty.warning(LoginActivity.this, getString(R.string.toast_fb_login_cancelled), Toasty.LENGTH_SHORT).show();
                 }
 
                 @Override
                 public void onError(FacebookException error) {
-                    Toasty.error(LoginActivity.this, "Erreur Facebook: " + error.getMessage(), Toasty.LENGTH_SHORT).show();
+                    Toasty.error(LoginActivity.this, getString(R.string.login_facebook_error_format, error.getMessage()), Toasty.LENGTH_SHORT).show();
                 }
             });
         } catch (Exception e) {
-            android.util.Log.e("LoginActivity", "Facebook SDK setup error: " + e.getMessage());
+            Log.e("LoginActivity", "Facebook SDK setup error: " + e.getMessage());
         }
     }
 
@@ -519,6 +662,9 @@ public class LoginActivity extends AppCompatActivity {
         super.onActivityResult(requestCode, resultCode, data);
     }
 
+    /**
+     * Gère le succès d'une connexion sociale (Google / Facebook) en créant la session.
+     */
     private void onSocialLoginSuccess(String email, String name, String photoUrl) {
         User user = userRepository.findOrCreateSocialUser(email, name, photoUrl);
         if (user != null) {
@@ -531,6 +677,7 @@ public class LoginActivity extends AppCompatActivity {
                     user.getEmail(),
                     user.getProfileImage()
             );
+            sessionManager.setProfileCreated(true);
 
             checkSuspiciousLogin();
             checkEmailVerificationOnLogin();
@@ -543,22 +690,28 @@ public class LoginActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Vérifie si la tentative de connexion présente un comportement suspect (ex: IP/appareil inhabituel).
+     */
     private void checkSuspiciousLogin() {
-        String currentDevice = android.os.Build.MODEL + "_" + android.os.Build.DEVICE;
+        String currentDevice = Build.MODEL + "_" + Build.DEVICE;
         SharedPreferences prefsDevice = getSharedPreferences("SecurityPrefs", MODE_PRIVATE);
         String lastDevice = prefsDevice.getString("last_device_id", "");
         if (!lastDevice.isEmpty() && !lastDevice.equals(currentDevice)) {
-            Toasty.error(this, "🚨 Alerte de sécurité : Connexion suspecte depuis un nouvel appareil (" + android.os.Build.MODEL + ")", Toasty.LENGTH_LONG).show();
+            Toasty.error(this, "🚨 Alerte de sécurité : Connexion suspecte depuis un nouvel appareil (" + Build.MODEL + ")", Toasty.LENGTH_LONG).show();
             try {
                 int uid = sessionManager.getUserId();
                 if (uid != -1) {
-                    new NotificationRepository(this).addNotification(uid, uid, "SECURITY", 0, "⚠️ Connexion suspecte détectée depuis l'appareil " + android.os.Build.MODEL);
+                    new NotificationRepository(this).addNotification(uid, uid, "SECURITY", 0, "⚠️ Connexion suspecte détectée depuis l'appareil " + Build.MODEL);
                 }
             } catch (Exception ignored) {}
         }
         prefsDevice.edit().putString("last_device_id", currentDevice).apply();
     }
 
+    /**
+     * Vérifie si l'adresse e-mail est vérifiée lors de la connexion et envoie un rappel si besoin.
+     */
     private void checkEmailVerificationOnLogin() {
         com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
         if (fbUser != null && !fbUser.isEmailVerified() && fbUser.getEmail() != null && !fbUser.getEmail().startsWith("phone_") && !fbUser.getEmail().startsWith("fb_")) {
@@ -567,6 +720,9 @@ public class LoginActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Permet à l'utilisateur de se connecter de manière sécurisée via l'authentification biométrique.
+     */
     private void performBiometricLogin() {
         int lastUserId = sessionManager.getUserId();
         User user = null;
@@ -580,7 +736,9 @@ public class LoginActivity extends AppCompatActivity {
             }
         }
         if (user != null) {
-            sessionManager.createSession(user.getId(), user.getName(), user.getEmail(), user.getProfileImage());
+            com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+            String fbUid = fbUser != null ? fbUser.getUid() : user.getFirebaseUid();
+            sessionManager.createSession(user.getId(), user.getName(), user.getEmail(), user.getProfileImage(), fbUid);
             checkSuspiciousLogin();
             Toasty.success(this, "Connexion biométrique réussie ! Bienvenue " + user.getName(), Toasty.LENGTH_SHORT).show();
             Intent intent = new Intent(LoginActivity.this, AcceuilActivity.class);
@@ -592,74 +750,226 @@ public class LoginActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Affiche la boîte de dialogue de vérification du numéro de téléphone (WhatsApp ou SMS).
+     */
     public static void showPhoneVerificationDialog(Context context, String phone, Runnable onVerified) {
         if (context == null || phone == null) return;
-        String generatedCode = String.format(Locale.getDefault(), "%04d", new java.util.Random().nextInt(9000) + 1000);
 
-        String[] options = {"💬 Vérifier via WhatsApp", "📩 Vérifier via SMS OTP (Firebase)"};
+        String formattedPhone = phone.trim();
+        if (!formattedPhone.startsWith("+")) {
+            formattedPhone = "+" + formattedPhone;
+        }
 
-        new AlertDialog.Builder(context)
-                .setTitle("Vérification du numéro (" + phone + ")")
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
-                        try {
-                            String msg = "Code de vérification BaobabTD : " + generatedCode;
-                            Intent whatsappIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + phone.replaceAll("[^0-9]", "") + "&text=" + Uri.encode(msg)));
-                            context.startActivity(whatsappIntent);
-                        } catch (Exception e) {
-                            Toasty.error(context, "Impossible d'ouvrir WhatsApp", Toast.LENGTH_SHORT).show();
+        if (!(context instanceof android.app.Activity)) {
+            Toasty.error(context, context.getString(R.string.login_activity_context_required), Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        android.app.Activity activity = (android.app.Activity) context;
+        String mode = td.teladoum.baobab.utils.VerificationConfigHelper.getVerificationMode(activity);
+        final String finalPhone = formattedPhone;
+
+        if ("whatsapp".equals(mode)) {
+            executeWhatsAppVerification(activity, finalPhone, onVerified);
+        } else if ("sms".equals(mode)) {
+            executeSmsVerification(activity, finalPhone, onVerified);
+        } else {
+            String[] options = {activity.getString(R.string.verify_whatsapp), activity.getString(R.string.verify_sms_otp)};
+            new AlertDialog.Builder(activity)
+                    .setTitle(activity.getString(R.string.login_verify_phone_title_format, finalPhone))
+                    .setItems(options, (dialog, which) -> {
+                        if (which == 0) {
+                            executeWhatsAppVerification(activity, finalPhone, onVerified);
+                        } else {
+                            executeSmsVerification(activity, finalPhone, onVerified);
                         }
-                        showCodeEntryDialog(context, generatedCode, onVerified);
-                    } else {
-                        showSmsOtpDialog(context, phone, onVerified);
-                    }
-                })
-                .setNegativeButton("Annuler", null)
-                .show();
+                    })
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .show();
+        }
     }
 
-    private static void showCodeEntryDialog(Context context, String expectedCode, Runnable onVerified) {
-        final EditText etCode = new EditText(context);
-        etCode.setHint("Entrez le code à 4 chiffres");
+    /**
+     * Exécute le flux de vérification par WhatsApp.
+     */
+    private static void executeWhatsAppVerification(android.app.Activity activity, String phone, Runnable onVerified) {
+        String generatedCode = String.format(Locale.getDefault(), "%04d", new java.util.Random().nextInt(9000) + 1000);
+        try {
+            String msg = activity.getString(R.string.login_whatsapp_code_msg_format, generatedCode);
+            Intent whatsappIntent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + phone.replaceAll("[^0-9]", "") + "&text=" + Uri.encode(msg)));
+            activity.startActivity(whatsappIntent);
+        } catch (Exception e) {
+            Toasty.error(activity, activity.getString(R.string.login_whatsapp_open_error), Toast.LENGTH_SHORT).show();
+        }
+        showCodeEntryDialog(activity, generatedCode, onVerified);
+    }
+
+    /**
+     * Exécute le flux de vérification par SMS (OTP).
+     */
+    private static void executeSmsVerification(android.app.Activity activity, String phone, Runnable onVerified) {
+        com.google.firebase.auth.FirebaseAuth mAuth = com.google.firebase.auth.FirebaseAuth.getInstance();
+        Toasty.info(activity, activity.getString(R.string.login_sms_sending_format, phone), Toast.LENGTH_LONG).show();
+
+        com.google.firebase.auth.PhoneAuthProvider.OnVerificationStateChangedCallbacks mCallbacks = new com.google.firebase.auth.PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            @Override
+            public void onVerificationCompleted(@NonNull com.google.firebase.auth.PhoneAuthCredential credential) {
+                mAuth.signInWithCredential(credential).addOnCompleteListener(activity, task -> {
+                    if (task.isSuccessful()) {
+                        Toasty.success(activity, activity.getString(R.string.login_sms_verified_success), Toast.LENGTH_SHORT).show();
+                        if (onVerified != null) onVerified.run();
+                    } else {
+                        Toasty.error(activity, activity.getString(R.string.login_auto_verify_failed), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+
+            @Override
+            public void onVerificationFailed(@NonNull com.google.firebase.FirebaseException e) {
+                Toasty.error(activity, activity.getString(R.string.login_sms_send_error_format, e.getLocalizedMessage()), Toast.LENGTH_LONG).show();
+            }
+
+            @Override
+            public void onCodeSent(@NonNull String verificationId,
+                                   @NonNull com.google.firebase.auth.PhoneAuthProvider.ForceResendingToken token) {
+                Toasty.success(activity, activity.getString(R.string.login_sms_sent_success), Toast.LENGTH_SHORT).show();
+                showSmsOtpInputPrompt(activity, verificationId, onVerified);
+            }
+        };
+
+        com.google.firebase.auth.PhoneAuthOptions options =
+                com.google.firebase.auth.PhoneAuthOptions.newBuilder(mAuth)
+                        .setPhoneNumber(phone)
+                        .setTimeout(60L, java.util.concurrent.TimeUnit.SECONDS)
+                        .setActivity(activity)
+                        .setCallbacks(mCallbacks)
+                        .build();
+        com.google.firebase.auth.PhoneAuthProvider.verifyPhoneNumber(options);
+    }
+
+    /**
+     * Affiche la boîte de dialogue pour la saisie du code de vérification WhatsApp.
+     */
+    private static void showCodeEntryDialog(android.app.Activity activity, String expectedCode, Runnable onVerified) {
+        final EditText etCode = new EditText(activity);
+        etCode.setHint(activity.getString(R.string.login_enter_4_digit_code));
         etCode.setInputType(InputType.TYPE_CLASS_NUMBER);
 
-        new AlertDialog.Builder(context)
-                .setTitle("Saisir le code WhatsApp")
-                .setMessage("Un code a été envoyé sur WhatsApp. Saisissez le code ci-dessous :")
+        new AlertDialog.Builder(activity)
+                .setTitle(activity.getString(R.string.login_enter_whatsapp_code_title))
+                .setMessage(activity.getString(R.string.login_enter_whatsapp_code_msg))
                 .setView(etCode)
-                .setPositiveButton("Valider", (dialog, which) -> {
+                .setPositiveButton(activity.getString(R.string.validate_code), (dialog, which) -> {
                     String inputCode = etCode.getText().toString().trim();
                     if (inputCode.equals(expectedCode)) {
-                        Toasty.success(context, "Numéro de téléphone vérifié avec succès ! 💬", Toast.LENGTH_SHORT).show();
+                        Toasty.success(activity, activity.getString(R.string.login_phone_verified_whatsapp_success), Toast.LENGTH_SHORT).show();
                         if (onVerified != null) onVerified.run();
                     } else {
-                        Toasty.error(context, "Code incorrect. Veuillez réessayer.", Toast.LENGTH_SHORT).show();
+                        Toasty.error(activity, activity.getString(R.string.login_code_incorrect), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
-    private static void showSmsOtpDialog(Context context, String phone, Runnable onVerified) {
-        final EditText etOtp = new EditText(context);
-        etOtp.setHint("Entrez le code SMS");
+    /**
+     * Affiche l'invite de saisie du code OTP SMS.
+     */
+    private static void showSmsOtpInputPrompt(android.app.Activity activity, String verificationId, Runnable onVerified) {
+        final EditText etOtp = new EditText(activity);
+        etOtp.setHint(activity.getString(R.string.login_enter_6_digit_code));
         etOtp.setInputType(InputType.TYPE_CLASS_NUMBER);
 
-        new AlertDialog.Builder(context)
-                .setTitle("Vérification SMS OTP")
-                .setMessage("Saisissez le code de vérification SMS reçu pour le " + phone + " :")
+        new AlertDialog.Builder(activity)
+                .setTitle(activity.getString(R.string.login_sms_otp_verification_title))
+                .setMessage(activity.getString(R.string.login_sms_otp_verification_msg))
                 .setView(etOtp)
-                .setPositiveButton("Valider", (dialog, which) -> {
-                    String inputOtp = etOtp.getText().toString().trim();
-                    if (!inputOtp.isEmpty()) {
-                        Toasty.success(context, "Numéro vérifié par SMS ! 📩", Toast.LENGTH_SHORT).show();
-                        if (onVerified != null) onVerified.run();
-                    } else {
-                        Toasty.error(context, "Code SMS invalide", Toast.LENGTH_SHORT).show();
+                .setPositiveButton(activity.getString(R.string.validate_code), (dialog, which) -> {
+                    String code = etOtp.getText().toString().trim();
+                    if (code.length() < 4) {
+                        Toasty.error(activity, activity.getString(R.string.login_code_invalid), Toast.LENGTH_SHORT).show();
+                        return;
                     }
+
+                    com.google.firebase.auth.PhoneAuthCredential credential =
+                            com.google.firebase.auth.PhoneAuthProvider.getCredential(verificationId, code);
+
+                    com.google.firebase.auth.FirebaseAuth.getInstance().signInWithCredential(credential)
+                            .addOnCompleteListener(activity, task -> {
+                                if (task.isSuccessful()) {
+                                    Toasty.success(activity, activity.getString(R.string.login_phone_verified_auth_success), Toast.LENGTH_SHORT).show();
+                                    if (onVerified != null) onVerified.run();
+                                } else {
+                                    Toasty.error(activity, activity.getString(R.string.login_code_incorrect_or_expired), Toast.LENGTH_LONG).show();
+                                }
+                            });
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
+    }
+
+    /**
+     * Définit la visibilité des vues auxiliaires de connexion.
+     */
+    private void setAuxiliaryViewsVisibility(int visibility) {
+        if (btnLogin != null) btnLogin.setVisibility(visibility);
+        if (btnGoogleLogin != null) btnGoogleLogin.setVisibility(visibility);
+        if (btnFacebookLogin != null) btnFacebookLogin.setVisibility(visibility);
+        int btnBioId = getResources().getIdentifier("btnBiometricLogin", "id", getPackageName());
+        View btnBiometricLogin = btnBioId != 0 ? findViewById(btnBioId) : null;
+        if (btnBiometricLogin != null) btnBiometricLogin.setVisibility(visibility);
+        if (tvRegister != null) tvRegister.setVisibility(visibility);
+        if (tvForgotPassword != null) tvForgotPassword.setVisibility(visibility);
+        if (cbShowPassword != null) cbShowPassword.setVisibility(visibility);
+        if (phoneLayout != null) phoneLayout.setVisibility(visibility);
+        View layoutLanguageSelector = findViewById(R.id.layoutLanguageSelector);
+        if (layoutLanguageSelector != null) layoutLanguageSelector.setVisibility(visibility);
+        View layoutOrDivider = findViewById(R.id.layoutOrDivider);
+        if (layoutOrDivider != null) layoutOrDivider.setVisibility(visibility);
+    }
+
+
+    private void checkAccountDeletionAndProceed(User user, Runnable onProceed) {
+        if (user != null && user.isScheduledForDeletion()) {
+            if (System.currentTimeMillis() > user.getDeletionScheduledAt()) {
+                userRepository.deleteUser(user.getId());
+                Toasty.error(this, getString(R.string.account_permanently_deleted), Toast.LENGTH_LONG).show();
+                sessionManager.logout();
+            } else {
+                new AlertDialog.Builder(this)
+                        .setTitle(getString(R.string.reactivate_account_title))
+                        .setMessage(getString(R.string.reactivate_account_message))
+                        .setPositiveButton(getString(R.string.reactivate_account_btn), (dialog, which) -> {
+                            userRepository.cancelAccountDeletion(user.getId());
+                            Toasty.success(this, getString(R.string.reactivate_account_success), Toast.LENGTH_SHORT).show();
+                            onProceed.run();
+                        })
+                        .setNegativeButton(getString(R.string.param_cancel), (dialog, which) -> {
+                            sessionManager.logout();
+                        })
+                        .setCancelable(false)
+                        .show();
+            }
+        } else {
+            onProceed.run();
+        }
+    }
+
+    /**
+     * Active ou désactive l'interactivité des champs du formulaire de connexion.
+     */
+    private void setFieldsInteractable(boolean interactable) {
+        if (etLoginEmail != null) {
+            etLoginEmail.setFocusable(interactable);
+            etLoginEmail.setFocusableInTouchMode(interactable);
+            etLoginEmail.setClickable(interactable);
+        }
+        if (etPassword != null) {
+            etPassword.setFocusable(interactable);
+            etPassword.setFocusableInTouchMode(interactable);
+            etPassword.setClickable(interactable);
+        }
     }
 }
 

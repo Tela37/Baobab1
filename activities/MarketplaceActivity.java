@@ -13,7 +13,6 @@ import androidx.appcompat.widget.Toolbar;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.GridLayoutManager;
-import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
@@ -23,11 +22,12 @@ import com.google.android.material.tabs.TabLayout;
 import java.util.ArrayList;
 import java.util.List;
 
+import dagger.hilt.android.AndroidEntryPoint;
+import es.dmoral.toasty.Toasty;
+import android.widget.Toast;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.adapters.MarketplaceAdapter;
 import td.teladoum.baobab.models.MarketplaceItem;
-import td.teladoum.baobab.repositories.MarketplaceRepository;
-import dagger.hilt.android.AndroidEntryPoint;
 
 /**
  * Hub principal de la Marketplace (Acheter, Vendre, Services, Location, Emploi).
@@ -45,25 +45,17 @@ public class MarketplaceActivity extends AppCompatActivity {
     private String currentCategory = "TOUT";
     private String currentQuery = "";
 
+    /**
+     * Point d'entrée de l'activité Marketplace : initialisation du catalogue,
+     * des onglets de catégories, de la recherche et des observateurs ViewModel.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+      //  androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_marketplace);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -198,14 +190,17 @@ public class MarketplaceActivity extends AppCompatActivity {
         td.teladoum.baobab.helpers.BottomNavigationHelper.setupBottomNavigation(this, td.teladoum.baobab.helpers.BottomNavigationHelper.TAB_MARKETPLACE);
     }
 
+    /**
+     * Configure les onglets de catégories de la Marketplace (Acheter, Vendre, Services, Location, Emploi).
+     */
     private void setupTabs(TabLayout tabLayout) {
         if (tabLayout == null) return;
-        tabLayout.addTab(tabLayout.newTab().setText("Tout"));
-        tabLayout.addTab(tabLayout.newTab().setText("Vente"));
-        tabLayout.addTab(tabLayout.newTab().setText("Acheter"));
-        tabLayout.addTab(tabLayout.newTab().setText("Services"));
-        tabLayout.addTab(tabLayout.newTab().setText("Immobilier"));
-        tabLayout.addTab(tabLayout.newTab().setText("Emploi"));
+        tabLayout.addTab(tabLayout.newTab().setText(R.string.tab_all));
+        tabLayout.addTab(tabLayout.newTab().setText(R.string.tab_sale));
+        tabLayout.addTab(tabLayout.newTab().setText(R.string.tab_buy));
+        tabLayout.addTab(tabLayout.newTab().setText(R.string.tab_services));
+        tabLayout.addTab(tabLayout.newTab().setText(R.string.tab_real_estate));
+        tabLayout.addTab(tabLayout.newTab().setText(R.string.tab_job));
 
         tabLayout.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -231,6 +226,9 @@ public class MarketplaceActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Observe les flux de données des annonces (ViewModel) pour mettre à jour la liste en temps réel.
+     */
     private void setupViewModelObservers() {
         if (viewModel == null) return;
 
@@ -247,17 +245,31 @@ public class MarketplaceActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Charge les annonces depuis le cache local ou la source de données.
+     */
     private void loadLocalItems() {
         viewModel.loadMarketplaceItems(currentCategory);
     }
 
+    /**
+     * Charge les annonces depuis le cloud Firebase.
+     */
     private void loadItemsFromCloud() {
         viewModel.loadMarketplaceItems(currentCategory);
     }
 
+    private boolean showOnlyFavorites = false;
+    private int currentSortOrder = 0; // 0: Recent, 1: Price Asc, 2: Price Desc
+    private String filterCity = "TOUT";
+
+    /**
+     * Applique les filtres de recherche, de catégorie et de ville sur la liste des annonces.
+     */
     private void applyFilters() {
         List<MarketplaceItem> filtered = new ArrayList<>();
         String q = currentQuery.toLowerCase().trim();
+        android.content.SharedPreferences prefs = getSharedPreferences("marketplace_prefs", MODE_PRIVATE);
 
         for (MarketplaceItem item : fullItemList) {
             boolean matchCategory = "TOUT".equalsIgnoreCase(currentCategory) || currentCategory.equalsIgnoreCase(item.getCategory());
@@ -265,19 +277,63 @@ public class MarketplaceActivity extends AppCompatActivity {
                     || (item.getTitle() != null && item.getTitle().toLowerCase().contains(q))
                     || (item.getDescription() != null && item.getDescription().toLowerCase().contains(q))
                     || (item.getCity() != null && item.getCity().toLowerCase().contains(q));
+            boolean matchCity = "TOUT".equalsIgnoreCase(filterCity) || filterCity.equalsIgnoreCase(item.getCity());
+            boolean matchFav = !showOnlyFavorites || prefs.getBoolean("fav_" + item.getId(), false);
 
-            if (matchCategory && matchQuery) {
+            if (matchCategory && matchQuery && matchCity && matchFav) {
                 filtered.add(item);
             }
+        }
+
+        if (currentSortOrder == 1) {
+            filtered.sort((i1, i2) -> Double.compare(i1.getPrice(), i2.getPrice()));
+        } else if (currentSortOrder == 2) {
+            filtered.sort((i1, i2) -> Double.compare(i2.getPrice(), i1.getPrice()));
+        } else {
+            filtered.sort((i1, i2) -> Integer.compare(i2.getId(), i1.getId()));
         }
 
         adapter.updateItems(filtered);
     }
 
+    /**
+     * Affiche la boîte de dialogue de tri et de filtrage des annonces de la Marketplace.
+     */
+    private void showSortFilterDialog() {
+        String[] sortOptions = new String[]{getString(R.string.sort_recent), getString(R.string.sort_price_asc), getString(R.string.sort_price_desc)};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_title_sort_filter)
+                .setSingleChoiceItems(sortOptions, currentSortOrder, (dialog, which) -> {
+                    currentSortOrder = which;
+                })
+                .setPositiveButton(R.string.btn_apply, (dialog, which) -> {
+                    applyFilters();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(android.view.Menu menu) {
+        getMenuInflater().inflate(R.menu.menu_marketplace, menu);
+        return true;
+    }
+
     @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == android.R.color.background_dark || item.getItemId() == android.R.id.home) {
+        if (item.getItemId() == android.R.id.home) {
             finish();
+            return true;
+        } else if (item.getItemId() == R.id.action_sort_filter) {
+            showSortFilterDialog();
+            return true;
+        } else if (item.getItemId() == R.id.action_favorites) {
+            showOnlyFavorites = !showOnlyFavorites;
+            Toasty.info(this, showOnlyFavorites ? getString(R.string.msg_display_favorites) : getString(R.string.msg_all_items), Toast.LENGTH_SHORT).show();
+            applyFilters();
+            return true;
+        } else if (item.getItemId() == R.id.action_my_listings) {
+            startActivity(new Intent(this, MyMarketplaceActivity.class));
             return true;
         }
         return super.onOptionsItemSelected(item);

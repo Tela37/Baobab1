@@ -3,31 +3,36 @@ package td.teladoum.baobab.activities;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.ProgressBar;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.ActionBarDrawerToggle;
 import androidx.appcompat.app.AlertDialog;
-import td.teladoum.baobab.helpers.DialogUtils;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.SearchView;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
@@ -41,8 +46,8 @@ import com.canhub.cropper.CropImageContract;
 import com.canhub.cropper.CropImageContractOptions;
 import com.canhub.cropper.CropImageOptions;
 import com.canhub.cropper.CropImageView;
+import com.bumptech.glide.Glide;
 import com.google.android.material.navigation.NavigationView;
-import td.teladoum.baobab.ui.learning.LibraryActivity;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -53,6 +58,7 @@ import td.teladoum.baobab.adapters.PostAdapter;
 import td.teladoum.baobab.adapters.StoryAdapter;
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.helpers.AdMobManager;
+import td.teladoum.baobab.helpers.DialogUtils;
 import td.teladoum.baobab.models.ConversationItem;
 import td.teladoum.baobab.models.Message;
 import td.teladoum.baobab.models.Post;
@@ -67,6 +73,7 @@ import td.teladoum.baobab.repositories.NotificationRepository;
 import td.teladoum.baobab.repositories.PostRepository;
 import td.teladoum.baobab.repositories.StoryRepository;
 import td.teladoum.baobab.repositories.UserRepository;
+import td.teladoum.baobab.ui.learning.LibraryActivity;
 import td.teladoum.baobab.utils.ImageUtils;
 import td.teladoum.baobab.utils.SessionManager;
 import td.teladoum.baobab.utils.TimeUtils;
@@ -88,6 +95,7 @@ public class AcceuilActivity extends AppCompatActivity {
     private ActionBarDrawerToggle drawerToggle;
 
     private PostRepository postRepository;
+    private long backPressedTime = 0;
     private com.google.firebase.database.DatabaseReference versionRef;
     private com.google.firebase.database.ValueEventListener versionListener;
     private com.google.firebase.database.DatabaseReference announcementRef;
@@ -131,6 +139,55 @@ public class AcceuilActivity extends AppCompatActivity {
                 }
             });
 
+    private Uri postCameraImageUri;
+    private final ActivityResultLauncher<Uri> postCameraCaptureLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.TakePicture(), result -> {
+                if (result && postCameraImageUri != null) {
+                    selectedPostImageUri = postCameraImageUri;
+                    selectedPostImageUris.clear();
+                    imgPostPreview.setImageURI(selectedPostImageUri);
+                    imgPostPreview.setVisibility(View.VISIBLE);
+                    if (cbIsSensitive != null) cbIsSensitive.setVisibility(View.VISIBLE);
+                    Toasty.success(this, getString(R.string.toast_photo_captured), Toast.LENGTH_SHORT).show();
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> postVideoCaptureLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri videoUri = result.getData().getData();
+                    if (videoUri != null) {
+                        selectedPostVideoUri = videoUri;
+                        if (layoutVideoPreview != null) {
+                            layoutVideoPreview.setVisibility(View.VISIBLE);
+                            if (imgVideoPreviewThumbnail != null) {
+                                ImageUtils.loadVideoThumbnail(this, videoUri.toString(), imgVideoPreviewThumbnail);
+                            }
+                        }
+                        Toasty.success(this, getString(R.string.toast_video_recorded), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+
+    private void launchCameraForPost() {
+        try {
+            java.io.File photoFile = new java.io.File(getCacheDir(), "post_cam_" + System.currentTimeMillis() + ".jpg");
+            postCameraImageUri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photoFile);
+            postCameraCaptureLauncher.launch(postCameraImageUri);
+        } catch (Exception e) {
+            Toasty.error(this, getString(R.string.toast_camera_start_error), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void launchVideoRecordingForPost() {
+        try {
+            Intent intent = new Intent(android.provider.MediaStore.ACTION_VIDEO_CAPTURE);
+            postVideoCaptureLauncher.launch(intent);
+        } catch (Exception e) {
+            Toasty.error(this, getString(R.string.toast_video_record_error), Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private final ActivityResultLauncher<CropImageContractOptions> postImagePickerLauncher =
             registerForActivityResult(new CropImageContract(), (CropImageView.CropResult result) -> {
                 if (result.isSuccessful()) {
@@ -144,7 +201,7 @@ public class AcceuilActivity extends AppCompatActivity {
                         }
                     }
                 } else if (result.getError() != null) {
-                    Toasty.error(this, "Erreur lors du recadrage : " + result.getError().getMessage(), Toasty.LENGTH_SHORT).show();
+                    Toasty.error(this, getString(R.string.acceuil_crop_error_format, result.getError().getMessage()), Toasty.LENGTH_SHORT).show();
                 }
             });
 
@@ -171,7 +228,7 @@ public class AcceuilActivity extends AppCompatActivity {
                         if (cbIsSensitive != null) {
                             cbIsSensitive.setVisibility(View.VISIBLE);
                         }
-                        Toasty.info(this, uris.size() + " photo(s) sélectionnée(s)", Toasty.LENGTH_SHORT).show();
+                        Toasty.info(this, getString(R.string.acceuil_photos_selected_format, uris.size()), Toasty.LENGTH_SHORT).show();
                     }
                 }
             });
@@ -186,55 +243,56 @@ public class AcceuilActivity extends AppCompatActivity {
                 }
             });
 
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.crop_activity_title);
+                        postImagePickerLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> directStoryGalleryLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.crop_activity_title);
+                        storyImagePickerLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
     private void launchPostImageCropper() {
-        CropImageOptions options = new CropImageOptions();
-        options.imageSourceIncludeGallery = true;
-        options.imageSourceIncludeCamera = true;
-        options.guidelines = CropImageView.Guidelines.ON;
-        options.activityTitle = "Recadrer";
-        options.cropMenuCropButtonTitle = "Valider";
-        options.activityMenuIconColor = android.graphics.Color.WHITE;
-        options.toolbarColor = android.graphics.Color.parseColor("#2196F3");
-        options.toolbarTitleColor = android.graphics.Color.WHITE;
-        options.toolbarBackButtonColor = android.graphics.Color.WHITE;
-        options.toolbarTintColor = android.graphics.Color.WHITE;
-        postImagePickerLauncher.launch(new CropImageContractOptions(null, options));
+        Intent intent = new Intent(Intent.ACTION_PICK);
+        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+        intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        directGalleryLauncher.launch(intent);
     }
 
     private void launchStoryCropper() {
-        CropImageOptions options = new CropImageOptions();
-        options.imageSourceIncludeGallery = true;
-        options.imageSourceIncludeCamera = true;
-        options.guidelines = CropImageView.Guidelines.ON;
-        options.activityTitle = "Recadrer";
-        options.cropMenuCropButtonTitle = "Valider";
-        options.activityMenuIconColor = android.graphics.Color.WHITE;
-        options.toolbarColor = android.graphics.Color.parseColor("#2196F3");
-        options.toolbarTitleColor = android.graphics.Color.WHITE;
-        options.toolbarBackButtonColor = android.graphics.Color.WHITE;
-        options.toolbarTintColor = android.graphics.Color.WHITE;
-        storyImagePickerLauncher.launch(new CropImageContractOptions(null, options));
+        Intent intent = new Intent(Intent.ACTION_PICK);
+        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+        intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+        directStoryGalleryLauncher.launch(intent);
     }
 
+    /**
+     * Point d'entrée principal de l'activité (Accueil) : vérification de session,
+     * initialisation des vues, du ViewModel, chargement des flux et gestion du retour (Back).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_acceuil);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                v.setPadding(0, 0, 0, 0);
-                return insets;
-            });
-        }
-
-        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(),
+                getWindow().getDecorView());
         if (controller != null) {
             // true = icônes sombres (pour fond clair), false = icônes blanches (pour fond sombre)
             controller.setAppearanceLightStatusBars(true);
@@ -243,14 +301,6 @@ public class AcceuilActivity extends AppCompatActivity {
 
         Toolbar toolbar = findViewById(R.id.toolbar);
         setSupportActionBar(toolbar);
-
-        View mainContentContainer = findViewById(R.id.drawerLayout);
-        if (mainContentContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContentContainer, (v, insets) -> {
-                v.setPadding(0, 0, 0, 0);
-                return insets;
-            });
-        }
 
         View bottomNav = findViewById(R.id.layoutBottomNavContainer);
         if (bottomNav != null) {
@@ -269,6 +319,52 @@ public class AcceuilActivity extends AppCompatActivity {
             return;
         }
 
+        userRepository = new UserRepository(this);
+        if (!sessionManager.isProfileCreated()) {
+            User localUser = userRepository.getUserById(sessionManager.getUserId());
+            if (localUser == null && sessionManager.getEmail() != null && !sessionManager.getEmail().isEmpty()) {
+                localUser = userRepository.getUserByEmail(sessionManager.getEmail());
+            }
+
+            if (localUser != null && localUser.getName() != null && !localUser.getName().trim().isEmpty() && !localUser.getName().trim().equals("Utilisateur")) {
+                sessionManager.setProfileCreated(true);
+            } else {
+                userRepository.syncAllUsersFromCloud(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    User cloudUser = userRepository.getUserById(sessionManager.getUserId());
+                    if (cloudUser == null && sessionManager.getEmail() != null && !sessionManager.getEmail().isEmpty()) {
+                        cloudUser = userRepository.getUserByEmail(sessionManager.getEmail());
+                    }
+
+                    if (cloudUser != null && cloudUser.getName() != null && !cloudUser.getName().trim().isEmpty() && !cloudUser.getName().trim().equals("Utilisateur")) {
+                        sessionManager.setProfileCreated(true);
+                    } else {
+                        com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+                        String uid = fbUser != null ? fbUser.getUid() : null;
+                        String email = fbUser != null ? fbUser.getEmail() : sessionManager.getEmail();
+
+                        if (uid != null) {
+                            com.google.firebase.firestore.FirebaseFirestore.getInstance()
+                                    .collection("users")
+                                    .document(uid)
+                                    .get()
+                                    .addOnCompleteListener(task -> {
+                                        if (isFinishing() || isDestroyed()) return;
+                                        if (task.isSuccessful() && task.getResult() != null && task.getResult().exists()) {
+                                            sessionManager.setProfileCreated(true);
+                                        } else {
+                                            redirectToCreateProfile(email);
+                                        }
+                                    });
+                        } else {
+                            redirectToCreateProfile(email);
+                        }
+                    }
+                });
+                return;
+            }
+        }
+
         td.teladoum.baobab.helpers.PresenceManager.init(getApplication());
         td.teladoum.baobab.helpers.PresenceManager.updatePresence(this, true);
 
@@ -277,7 +373,6 @@ public class AcceuilActivity extends AppCompatActivity {
             td.teladoum.baobab.helpers.AnalyticsHelper.setCrashlyticsUserContext(sessionManager.getUserId(), sessionManager.getEmail());
         }
 
-        userRepository = new UserRepository(this);
         postRepository = new PostRepository(this);
         storyRepository = new StoryRepository(this);
         notificationRepository = new NotificationRepository(this);
@@ -293,6 +388,26 @@ public class AcceuilActivity extends AppCompatActivity {
         acceuilViewModel = new androidx.lifecycle.ViewModelProvider(this).get(td.teladoum.baobab.viewmodels.AcceuilViewModel.class);
         setupViewModelObservers();
 
+        // 1. Chargement et écoute en temps réel des posts depuis Firebase Cloud
+        PostRepository.loadAllPostsFromCloud(this, this::loadPosts);
+
+        // 2. Affichage instantané du cache local (< 100ms)
+        loadPosts();
+        loadStories();
+        if (storyRepository != null) {
+            storyRepository.loadStoriesFromCloud(this::loadStories);
+        }
+
+        // 2. Synchronisation cloud asynchrone en arrière-plan
+        PostRepository.syncPendingPosts(this);
+        MessageRepository.syncPendingMessages(this);
+        if (sessionManager != null) {
+            acceuilViewModel.loadFeed(sessionManager.getUserId());
+        }
+        checkEmailVerification();
+
+        loadCurrentUserAvatar();
+
         imgUserAvatar.setOnClickListener(v -> {
             User currentUser = userRepository.getUserById(sessionManager.getUserId());
             if (currentUser != null && currentUser.getProfileImage() != null && !currentUser.getProfileImage().isEmpty()) {
@@ -301,34 +416,6 @@ public class AcceuilActivity extends AppCompatActivity {
         });
 
         ibAttachPostImage.setOnClickListener(v -> showPostMediaSelectionOptions());
-
-        getWindow().getDecorView().post(() -> {
-            if (isFinishing() || isDestroyed()) return;
-            td.teladoum.baobab.helpers.PresenceManager.init(getApplication());
-            td.teladoum.baobab.helpers.PresenceManager.updatePresence(this, true);
-
-            td.teladoum.baobab.helpers.AnalyticsHelper.logScreenView(this, "AcceuilActivity");
-            if (sessionManager != null) {
-                td.teladoum.baobab.helpers.AnalyticsHelper.setCrashlyticsUserContext(sessionManager.getUserId(), sessionManager.getEmail());
-            }
-
-            // 1. Affichage instantané du cache local (< 100ms)
-            loadPosts();
-            loadStories();
-            if (storyRepository != null) {
-                storyRepository.loadStoriesFromCloud(this::loadStories);
-            }
-
-            // 2. Synchronisation cloud asynchrone en arrière-plan
-            PostRepository.syncPendingPosts(this);
-            MessageRepository.syncPendingMessages(this);
-            if (sessionManager != null) {
-                acceuilViewModel.loadFeed(sessionManager.getUserId());
-            }
-            checkEmailVerification();
-
-            loadCurrentUserAvatar();
-        });
         btnPublishPost.setOnClickListener(v -> publishPost());
 
         loadPosts();
@@ -364,17 +451,22 @@ public class AcceuilActivity extends AppCompatActivity {
                 else if (activeImageDialog != null && activeImageDialog.isShowing()) {
                     DialogUtils.safeDismiss(activeImageDialog);
                 }
-                // 5. Si aucun élément intermédiaire n'est ouvert :
-                // On utilise moveTaskToBack(true) au lieu de finish().
-                // Explication pour débutant :
-                // - finish() détruit l'activité et ferme l'application.
-                // - moveTaskToBack(true) masque simplement l'application et la place en arrière-plan
-                //   (exactement comme si l'utilisateur avait appuyé sur le bouton "Accueil" / Home).
-                //   Ainsi, l'application reste active en mémoire et réapparaît instantanément lors de la réouverture.
+                else {
+                    if (backPressedTime + 2000 > System.currentTimeMillis()) {
+                        moveTaskToBack(true);
+                    } else {
+                        Toasty.info(AcceuilActivity.this, getString(R.string.acceuil_press_again_to_exit), Toast.LENGTH_SHORT).show();
+                    }
+                    backPressedTime = System.currentTimeMillis();
+                }
             }
         });
     }
 
+    /**
+     * Observe les flux de données (ViewModel) pour mettre à jour en temps réel
+     * les publications, les stories, les badges de notification et les annonces système.
+     */
     private void setupViewModelObservers() {
         if (acceuilViewModel == null) return;
 
@@ -433,6 +525,10 @@ public class AcceuilActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Initialise et lie les vues graphiques de l'interface (champs de texte, boutons, listes, etc.)
+     * et configure leurs écouteurs d'événements.
+     */
     private void initViews() {
         imgUserAvatar = findViewById(R.id.imgUserAvatar);
         imgPostPreview = findViewById(R.id.imgPostPreview);
@@ -477,6 +573,10 @@ public class AcceuilActivity extends AppCompatActivity {
         navigationView = findViewById(R.id.navigationView);
     }
 
+    /**
+     * Configure le RecyclerView et l'adaptateur pour l'affichage horizontal
+     * des stories des utilisateurs (création de story et visionneuse).
+     */
     private void setupStoriesRecyclerView() {
         if (rvStories == null) return;
 
@@ -499,11 +599,11 @@ public class AcceuilActivity extends AppCompatActivity {
     private void loadStories() {
         if (storyRepository == null) return;
 
-        List<UserStoryGroup> allGroups = storyRepository.getGroupedRecentStories();
+        int currentUserId = sessionManager.getUserId();
+        List<UserStoryGroup> allGroups = storyRepository.getGroupedRecentStories(currentUserId);
         friendStoryGroupList.clear();
         currentUserStoryGroup = null;
 
-        int currentUserId = sessionManager.getUserId();
         for (UserStoryGroup group : allGroups) {
             if (group.getUserId() == currentUserId) {
                 currentUserStoryGroup = group;
@@ -526,28 +626,81 @@ public class AcceuilActivity extends AppCompatActivity {
         String base64Image = ImageUtils.uriToBase64(this, imageUri);
         String savedPath = base64Image != null && !base64Image.trim().isEmpty() ? base64Image : ImageUtils.saveImageToInternalStorage(this, imageUri);
         if (savedPath == null) {
-            Toasty.warning(this, "Erreur lors de la préparation de la story", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.acceuil_story_prep_error), Toasty.LENGTH_SHORT).show();
             return;
         }
 
-        EditText etCaption = new EditText(this);
-        etCaption.setHint("Ajouter une légende (optionnel)...");
+        android.app.Dialog storyDialog = new android.app.Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_story_publish, null);
+        storyDialog.setContentView(dialogView);
 
-        new AlertDialog.Builder(this)
-                .setTitle("Publier une story")
-                .setView(etCaption)
-                .setPositiveButton("Partager", (dialog, which) -> {
-                    String caption = etCaption.getText().toString().trim();
-                    boolean created = storyRepository.createStory(sessionManager.getUserId(), savedPath, caption);
-                    if (created) {
-                        Toasty.success(this, "Story publiée !", Toasty.LENGTH_SHORT).show();
-                        loadStories();
-                    } else {
-                        Toasty.error(this, "Erreur lors de la publication", Toasty.LENGTH_SHORT).show();
-                    }
-                })
-                .setNegativeButton("Annuler", null)
-                .show();
+        ImageButton btnClose = dialogView.findViewById(R.id.btnCloseStoryPublish);
+        TextView tvMusicBanner = dialogView.findViewById(R.id.tvStoryMusicBanner);
+        ImageView imgPreview = dialogView.findViewById(R.id.imgStoryPreview);
+        EditText etCaption = dialogView.findViewById(R.id.etStoryCaption);
+        Button btnPrivacy = dialogView.findViewById(R.id.btnStoryPrivacy);
+        Button btnShare = dialogView.findViewById(R.id.btnPublishStory);
+
+        Object loadSource = imageUri;
+        if (savedPath != null && savedPath.startsWith("/")) {
+            loadSource = new java.io.File(savedPath);
+        } else if (base64Image != null && !base64Image.isEmpty()) {
+            loadSource = savedPath;
+        }
+
+        if (imgPreview != null) {
+            Glide.with(this)
+                    .load(loadSource)
+                    .placeholder(R.drawable.ic_launcher_background)
+                    .error(R.drawable.ic_launcher_background)
+                    .centerCrop()
+                    .into(imgPreview);
+        }
+
+        if (btnClose != null) {
+            btnClose.setOnClickListener(v -> storyDialog.dismiss());
+        }
+
+        if (tvMusicBanner != null) {
+            tvMusicBanner.setText(getString(R.string.music_banner_default));
+            tvMusicBanner.setOnClickListener(v -> {
+                String[] musicOptions = {"🎵 Baobab Afrobeat Vibes", "🎵 Acoustic Sunset", "🎵 Electronic Energy", "🎵 Chill Lofi Beat", "🎵 Joyful Party"};
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.story_add_music)
+                        .setItems(musicOptions, (dialog, which) -> {
+                            tvMusicBanner.setText("🎵 " + musicOptions[which]);
+                        })
+                        .show();
+            });
+        }
+
+        int[] emojiIds = {R.id.emoji1, R.id.emoji2, R.id.emoji3, R.id.emoji4, R.id.emoji5, R.id.emoji6, R.id.emoji7, R.id.emoji8, R.id.emoji9, R.id.emoji10};
+        String[] emojis = {"🔥", "❤️", "✨", "😍", "🚀", "👏", "💯", "🎉", "🌟", "😎"};
+        for (int i = 0; i < emojiIds.length; i++) {
+            TextView tvEmoji = dialogView.findViewById(emojiIds[i]);
+            if (tvEmoji != null) {
+                final String emoji = emojis[i];
+                tvEmoji.setOnClickListener(v -> {
+                    if (etCaption != null) etCaption.append(emoji);
+                });
+            }
+        }
+
+        if (btnShare != null) {
+            btnShare.setOnClickListener(v -> {
+                String caption = etCaption != null ? etCaption.getText().toString().trim() : "";
+                boolean created = storyRepository.createStory(sessionManager.getUserId(), savedPath, caption);
+                if (created) {
+                    Toasty.success(this, getString(R.string.acceuil_story_published), Toast.LENGTH_SHORT).show();
+                    storyDialog.dismiss();
+                    loadStories();
+                } else {
+                    Toasty.error(this, getString(R.string.acceuil_publish_error), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+
+        storyDialog.show();
     }
 
     /**
@@ -581,6 +734,24 @@ public class AcceuilActivity extends AppCompatActivity {
                 .create();
 
         final boolean[] isStoryPaused = {false};
+
+        if (etStoryComment != null) {
+            etStoryComment.setOnFocusChangeListener((v, hasFocus) -> {
+                isStoryPaused[0] = hasFocus;
+            });
+            etStoryComment.addTextChangedListener(new android.text.TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int start, int count, int after) {
+                    isStoryPaused[0] = true;
+                }
+                @Override
+                public void onTextChanged(CharSequence s, int start, int before, int count) {
+                    isStoryPaused[0] = true;
+                }
+                @Override
+                public void afterTextChanged(android.text.Editable s) {}
+            });
+        }
 
         storyTimerHandler = new Handler(android.os.Looper.getMainLooper());
         storyTimerRunnable = new Runnable() {
@@ -664,9 +835,9 @@ public class AcceuilActivity extends AppCompatActivity {
             if (success) {
                 if (tvCurrentReaction != null) {
                     tvCurrentReaction.setVisibility(View.VISIBLE);
-                    tvCurrentReaction.setText("Vous avez réagi : " + emoji);
+                    tvCurrentReaction.setText(getString(R.string.user_reacted_format, emoji));
                 }
-                Toasty.success(this, "Réaction " + emoji + " envoyée !", Toasty.LENGTH_SHORT).show();
+                Toasty.success(this, getString(R.string.acceuil_reaction_sent_format, emoji), Toasty.LENGTH_SHORT).show();
             }
         };
 
@@ -692,9 +863,9 @@ public class AcceuilActivity extends AppCompatActivity {
                     boolean sent = storyRepository.addStoryComment(currentStory.getId(), sessionManager.getUserId(), comment);
                     if (sent) {
                         etStoryComment.setText("");
-                        Toasty.success(this, "Réponse envoyée à l'auteur", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.acceuil_reply_sent), Toasty.LENGTH_SHORT).show();
                     } else {
-                        Toasty.error(this, "Erreur lors de l'envoi", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.acceuil_send_error), Toasty.LENGTH_SHORT).show();
                     }
                 }
             });
@@ -719,6 +890,11 @@ public class AcceuilActivity extends AppCompatActivity {
         int viewsCount = storyRepository.getStoryViewsCount(story.getId());
         if (tvStoryViewsCount != null) {
             tvStoryViewsCount.setText("👁️ " + viewsCount + " vue" + (viewsCount > 1 ? "s" : ""));
+            if (story.getUserId() == sessionManager.getUserId()) {
+                tvStoryViewsCount.setOnClickListener(v -> showStoryInsightsDialog(story));
+            } else {
+                tvStoryViewsCount.setOnClickListener(null);
+            }
         }
 
         if (tvAuthorName != null) tvAuthorName.setText(story.getUserName());
@@ -736,19 +912,19 @@ public class AcceuilActivity extends AppCompatActivity {
         String currentReaction = storyRepository.getStoryReaction(story.getId(), sessionManager.getUserId());
         if (currentReaction != null && tvCurrentReaction != null) {
             tvCurrentReaction.setVisibility(View.VISIBLE);
-            tvCurrentReaction.setText("Vous avez réagi : " + currentReaction);
+            tvCurrentReaction.setText(getString(R.string.user_reacted_format, currentReaction));
         } else if (tvCurrentReaction != null) {
             tvCurrentReaction.setVisibility(View.GONE);
         }
     }
 
     private String formatStoryExpiration(String createdAt) {
-        if (createdAt == null || createdAt.trim().isEmpty()) return "Expire bientôt";
+        if (createdAt == null || createdAt.trim().isEmpty()) return getString(R.string.story_expires_soon);
 
         try {
             java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
             java.util.Date date = sdf.parse(createdAt);
-            if (date == null) return "Expire bientôt";
+            if (date == null) return getString(R.string.story_expires_soon);
 
             long createdMillis = date.getTime();
             long now = System.currentTimeMillis();
@@ -757,22 +933,26 @@ public class AcceuilActivity extends AppCompatActivity {
             long remainingMillis = totalMillis24h - elapsedMillis;
 
             if (remainingMillis <= 0) {
-                return "Expirée";
+                return getString(R.string.story_expired);
             }
 
             long remainingHours = remainingMillis / (60 * 60 * 1000L);
             long remainingMinutes = (remainingMillis % (60 * 60 * 1000L)) / (60 * 1000L);
 
             if (remainingHours > 0) {
-                return "Expire dans " + remainingHours + "h " + remainingMinutes + "m";
+                return getString(R.string.story_expires_hours_mins, remainingHours, remainingMinutes);
             } else {
-                return "Expire dans " + remainingMinutes + " min";
+                return getString(R.string.story_expires_mins, remainingMinutes);
             }
         } catch (Exception e) {
-            return "Expire bientôt";
+            return getString(R.string.story_expires_soon);
         }
     }
 
+    /**
+     * Configure le menu latéral de navigation (DrawerLayout) et gère
+     * la sélection des différents éléments du menu.
+     */
     private void setupNavigationDrawer(Toolbar toolbar) {
         if (drawerLayout == null || navigationView == null) return;
 
@@ -796,7 +976,10 @@ public class AcceuilActivity extends AppCompatActivity {
             if (id == R.id.nav_home) {
                 return true;
             } else if (id == R.id.nav_messages) {
-                startActivity(new Intent(AcceuilActivity.this, MainActivity.class));
+                startActivity(new Intent(AcceuilActivity.this, MessageActivity.class));
+                return true;
+            } else if (id == R.id.nav_calls) {
+                startActivity(new Intent(AcceuilActivity.this, CallHistoryActivity.class));
                 return true;
             } else if (id == R.id.nav_friends) {
                 startActivity(new Intent(AcceuilActivity.this, AmiActivity.class));
@@ -806,14 +989,17 @@ public class AcceuilActivity extends AppCompatActivity {
                 intent.putExtra("open_requests", true);
                 startActivity(intent);
                 return true;
-            } else if (id == R.id.nav_notifications) {
-                startActivity(new Intent(AcceuilActivity.this, NotificationActivity.class));
+            } else if (id == R.id.nav_institutions) {
+                startActivity(new Intent(AcceuilActivity.this, InstitutionsActivity.class));
                 return true;
             } else if (id == R.id.nav_groups) {
                 startActivity(new Intent(AcceuilActivity.this, GroupListActivity.class));
                 return true;
-            }  else if (id == R.id.nav_personal_page) {
-                startActivity(new Intent(AcceuilActivity.this, PagePersonnelleActivity.class));
+            } else if (id == R.id.nav_profile) {
+                startActivity(new Intent(AcceuilActivity.this, PersonnelProfilActivity.class));
+                return true;
+            } else if (id == R.id.nav_personal_page) {
+                startActivity(new Intent(AcceuilActivity.this, PersonnellePageActivity.class));
                 return true;
             } else if (id == R.id.nav_marketplace) {
                 startActivity(new Intent(AcceuilActivity.this, MarketplaceActivity.class));
@@ -832,7 +1018,12 @@ public class AcceuilActivity extends AppCompatActivity {
                 startActivity(new Intent(AcceuilActivity.this, PubliciteActivity.class));
                 return true;
             } else if (id == R.id.nav_logout) {
-                performLogout();
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.menu_logout)
+                        .setMessage(getString(R.string.dialog_msg_logout_confirm))
+                        .setPositiveButton("Oui", (dialog, which) -> performLogout())
+                        .setNegativeButton(R.string.cancel, null)
+                        .show();
                 return true;
             }
             return false;
@@ -842,24 +1033,37 @@ public class AcceuilActivity extends AppCompatActivity {
     private void updateNavHeaderData() {
         if (navigationView == null) return;
 
-        View headerView = navigationView.getHeaderView(0);
+        if (navigationView.getHeaderCount() == 0) {
+            try {
+                navigationView.inflateHeaderView(R.layout.nav_header);
+            } catch (Exception ignored) {}
+        }
+
+        View headerView = navigationView.getHeaderCount() > 0 ? navigationView.getHeaderView(0) : null;
         if (headerView != null) {
             ImageView navHeaderAvatar = headerView.findViewById(R.id.navHeaderAvatar);
             TextView navHeaderName = headerView.findViewById(R.id.navHeaderName);
 
-            User currentUser = userRepository.getUserById(sessionManager.getUserId());
-            String name = currentUser != null && currentUser.getName() != null ? currentUser.getName() : sessionManager.getName();
-            String profileImage = currentUser != null ? currentUser.getProfileImage() : sessionManager.getProfileImage();
+            int userId = sessionManager.getUserId();
+            User currentUser = userId > 0 ? userRepository.getUserById(userId) : null;
+            if (currentUser == null && sessionManager.getEmail() != null) {
+                currentUser = userRepository.getUserByIdentifier(sessionManager.getEmail());
+            }
+
+            String name = currentUser != null && currentUser.getName() != null && !currentUser.getName().isEmpty() ? currentUser.getName() : sessionManager.getName();
+            String profileImage = currentUser != null && currentUser.getProfileImage() != null && !currentUser.getProfileImage().isEmpty() ? currentUser.getProfileImage() : sessionManager.getProfileImage();
 
             if (navHeaderName != null) {
-                navHeaderName.setText(name);
+                navHeaderName.setText(name != null && !name.isEmpty() ? name : getString(R.string.default_user));
             }
             if (navHeaderAvatar != null) {
-                ImageUtils.loadProfileImage(this, profileImage, navHeaderAvatar);
+                if (profileImage != null && !profileImage.trim().isEmpty()) {
+                    ImageUtils.loadProfileImage(this, profileImage, navHeaderAvatar);
+                } else {
+                    navHeaderAvatar.setImageResource(R.drawable.ic_profile);
+                }
                 navHeaderAvatar.setOnClickListener(v -> {
-                    String imgToPreview = currentUser != null && currentUser.getProfileImage() != null && !currentUser.getProfileImage().trim().isEmpty() 
-                            ? currentUser.getProfileImage() 
-                            : profileImage;
+                    String imgToPreview = profileImage;
                     if (imgToPreview != null && !imgToPreview.trim().isEmpty()) {
                         showImagePreviewDialog(imgToPreview);
                     }
@@ -870,84 +1074,63 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private void updateDrawerBadges() {
         if (navigationView == null) return;
-        Menu menu = navigationView.getMenu();
+        new Thread(() -> {
+            int totalUnreadMessages = 0;
+            int pendingRequests = 0;
 
-        int totalUnreadMessages = 0;
-        int unreadNotifications = notificationRepository != null ? notificationRepository.getUnreadNotificationCount(sessionManager.getUserId()) : 0;
-        int pendingRequests = 0;
-
-        try {
-            ConversationRepository convRepo = new ConversationRepository(this);
-            List<ConversationItem> convs = convRepo.getConversations(sessionManager.getUserId());
-            for (ConversationItem item : convs) {
-                totalUnreadMessages += item.getUnreadCount();
+            try {
+                ConversationRepository convRepo = new ConversationRepository(this);
+                List<ConversationItem> convs = convRepo.getConversations(sessionManager.getUserId());
+                for (ConversationItem item : convs) {
+                    totalUnreadMessages += item.getUnreadCount();
+                }
+            } catch (Exception ignored) {
             }
-        } catch (Exception ignored) {
-        }
 
-        try {
-            FriendRepository friendRepo = new FriendRepository(this);
-            pendingRequests = friendRepo.getPendingRequests(sessionManager.getUserId()).size();
-        } catch (Exception ignored) {
-        }
-
-        MenuItem itemMessages = menu.findItem(R.id.nav_messages);
-        if (itemMessages != null) {
-            String title = "Messages";
-            if (totalUnreadMessages > 0) {
-                title += " (" + totalUnreadMessages + ")";
+            try {
+                FriendRepository friendRepo = new FriendRepository(this);
+                pendingRequests = friendRepo.getPendingRequests(sessionManager.getUserId()).size();
+            } catch (Exception ignored) {
             }
-            itemMessages.setTitle(title);
-        }
 
-        MenuItem itemFriends = menu.findItem(R.id.nav_friends);
-        if (itemFriends != null) {
-            String title = "Mes Amis";
-            itemFriends.setTitle(title);
-        }
+            final int finalTotalUnreadMessages = totalUnreadMessages;
+            final int finalPendingRequests = pendingRequests;
 
-        MenuItem itemFriendRequests = menu.findItem(R.id.nav_friend_requests);
-        if (itemFriendRequests != null) {
-            String title = "Demandes d'ami";
-            if (pendingRequests > 0) {
-                title += " (" + pendingRequests + ")";
-            }
-            itemFriendRequests.setTitle(title);
-        }
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed() || navigationView == null) return;
+                Menu menu = navigationView.getMenu();
 
-        MenuItem itemNotifications = menu.findItem(R.id.nav_notifications);
-        if (itemNotifications != null) {
-            String title = "Notifications";
-            if (unreadNotifications > 0) {
-                title += " (" + unreadNotifications + ")";
-            }
-            itemNotifications.setTitle(title);
-        }
+                MenuItem itemMessages = menu.findItem(R.id.nav_messages);
+                if (itemMessages != null) {
+                    String title = getString(R.string.menu_messages);
+                    if (finalTotalUnreadMessages > 0) {
+                        title += " (" + finalTotalUnreadMessages + ")";
+                    }
+                    itemMessages.setTitle(title);
+                }
+
+                MenuItem itemFriends = menu.findItem(R.id.nav_friends);
+                if (itemFriends != null) {
+                    itemFriends.setTitle(getString(R.string.menu_my_friends));
+                }
+
+                MenuItem itemFriendRequests = menu.findItem(R.id.nav_friend_requests);
+                if (itemFriendRequests != null) {
+                    String title = getString(R.string.menu_friend_requests);
+                    if (finalPendingRequests > 0) {
+                        title += " (" + finalPendingRequests + ")";
+                    }
+                    itemFriendRequests.setTitle(title);
+                }
+            });
+        }).start();
     }
 
     private void performLogout() {
         int currentUserId = sessionManager.getUserId();
-        if (currentUserId != -1 && notificationRepository != null) {
-            notificationRepository.clearNotificationsForUser(currentUserId);
-        }
+        td.teladoum.baobab.repositories.AuthRepository.performLogoutCleanup(this, currentUserId);
         sessionManager.logout();
-        try {
-            new td.teladoum.baobab.repositories.AuthRepository(this).signOut();
-        } catch (Exception ignored) {
-        }
-        try {
-            com.facebook.login.LoginManager.getInstance().logOut();
-        } catch (Exception ignored) {
-        }
-        try {
-            com.google.android.gms.auth.api.signin.GoogleSignInOptions gso =
-                    new com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
-                            com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).build();
-            com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, gso).signOut();
-        } catch (Exception ignored) {
-        }
 
-        Toasty.info(this, "Déconnexion réussie", Toasty.LENGTH_SHORT).show();
         Intent intent = new Intent(AcceuilActivity.this, LoginActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
         startActivity(intent);
@@ -964,6 +1147,10 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private boolean isLoadingMorePosts = false;
 
+    /**
+     * Configure le RecyclerView principal pour l'affichage des publications (posts)
+     * du fil d'actualité ainsi que le comportement de la barre de navigation au défilement.
+     */
     private void setupRecyclerView() {
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         rvPosts.setLayoutManager(layoutManager);
@@ -997,7 +1184,8 @@ public class AcceuilActivity extends AppCompatActivity {
             });
         }
 
-        postAdapter = new PostAdapter(postList, sessionManager.getUserId(), new PostAdapter.OnPostClickListener() {
+        postAdapter = new PostAdapter(postList, sessionManager.getUserId(),
+                new PostAdapter.OnPostClickListener() {
             @Override
             public void onLikeClick(Post post) {
                 postRepository.toggleLikePost(post.getId(), sessionManager.getUserId());
@@ -1030,18 +1218,18 @@ public class AcceuilActivity extends AppCompatActivity {
             @Override
             public void onReportClick(Post post) {
                 final EditText etReason = new EditText(AcceuilActivity.this);
-                etReason.setHint("Raison du signalement (ex: contenu inadapté)");
+                etReason.setHint("Raison du signalement");
                 new AlertDialog.Builder(AcceuilActivity.this)
-                        .setTitle("Signaler la publication")
-                        .setMessage("Voulez-vous signaler cette publication aux administrateurs ?")
+                        .setTitle(getString(R.string.dialog_title_report_publication))
+                        .setMessage(getString(R.string.dialog_msg_report_publication))
                         .setView(etReason)
                         .setPositiveButton("Signaler", (dialog, which) -> {
                             String reason = etReason.getText().toString().trim();
                             boolean reported = postRepository.reportPost(post.getId(), sessionManager.getUserId(), reason);
                             if (reported) {
-                                Toasty.success(AcceuilActivity.this, "Publication signalée aux administrateurs", Toasty.LENGTH_SHORT).show();
+                                Toasty.success(AcceuilActivity.this, getString(R.string.acceuil_post_reported), Toasty.LENGTH_SHORT).show();
                             } else {
-                                Toasty.error(AcceuilActivity.this, "Erreur lors du signalement", Toasty.LENGTH_SHORT).show();
+                                Toasty.error(AcceuilActivity.this, getString(R.string.acceuil_report_error), Toasty.LENGTH_SHORT).show();
                             }
                         })
                         .setNegativeButton("Annuler", null)
@@ -1088,7 +1276,7 @@ public class AcceuilActivity extends AppCompatActivity {
                 intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 startActivity(intent);
             } catch (Exception ignored) {
-                Toasty.error(this, "Impossible d'ouvrir Google Play Store", Toasty.LENGTH_SHORT).show();
+                Toasty.error(this, getString(R.string.acceuil_playstore_error), Toasty.LENGTH_SHORT).show();
             }
         }
     }
@@ -1144,7 +1332,7 @@ public class AcceuilActivity extends AppCompatActivity {
                                 return;
                             }
 
-                            String fullText = "📢 " + announcement + "\n👉 Cliquez ici pour mettre à jour sur Google Play";
+                            String fullText = announcement + "\n👉 Cliquez ici pour mettre à jour sur Google Play";
                             tvAppAnnouncement.setText(fullText);
                             tvAppAnnouncement.setVisibility(View.VISIBLE);
                             tvAppAnnouncement.setOnClickListener(v -> openGooglePlayStore());
@@ -1160,7 +1348,7 @@ public class AcceuilActivity extends AppCompatActivity {
                                 }
                             }, 30000);
                         } else if (!isUpToDate && requiredVersion > 0) {
-                            String fullText = "📢 Une nouvelle version de BaobabTD est disponible !\n👉 Cliquez ici pour mettre à jour sur Google Play";
+                            String fullText = "Une nouvelle version de BaobabTD est disponible !\n👉 Cliquez ici pour mettre à jour sur Google Play";
                             tvAppAnnouncement.setText(fullText);
                             tvAppAnnouncement.setVisibility(View.VISIBLE);
                             tvAppAnnouncement.setOnClickListener(v -> openGooglePlayStore());
@@ -1187,44 +1375,108 @@ public class AcceuilActivity extends AppCompatActivity {
     }
 
     private void loadCurrentUserAvatar() {
-        User user = userRepository.getUserById(sessionManager.getUserId());
+        int userId = sessionManager.getUserId();
+        User user = userId > 0 ? userRepository.getUserById(userId) : null;
+        if (user == null && sessionManager.getEmail() != null) {
+            user = userRepository.getUserByIdentifier(sessionManager.getEmail());
+        }
         String profileImage = user != null ? user.getProfileImage() : null;
         if (profileImage == null || profileImage.trim().isEmpty()) {
             profileImage = sessionManager.getProfileImage();
         }
-        if (profileImage != null && !profileImage.trim().isEmpty()) {
+
+        if (profileImage != null && !profileImage.trim().isEmpty() && imgUserAvatar != null) {
             ImageUtils.loadProfileImage(this, profileImage, imgUserAvatar);
-        } else {
+        } else if (imgUserAvatar != null) {
             imgUserAvatar.setImageResource(R.drawable.ic_profile);
+        }
+
+        if (storyAdapter != null) {
+            storyAdapter.setCurrentUserAvatar(profileImage);
+            storyAdapter.notifyDataSetChanged();
+        }
+
+        updateNavHeaderData();
+
+        if (userId > 0 || (sessionManager.getEmail() != null && !sessionManager.getEmail().isEmpty())) {
+            FirebaseHelper.getInstance().getRealtimeDb().getReference("users")
+                    .addListenerForSingleValueEvent(new com.google.firebase.database.ValueEventListener() {
+                        @Override
+                        public void onDataChange(com.google.firebase.database.DataSnapshot snapshot) {
+                            for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
+                                User cloudUser = snap.getValue(User.class);
+                                if (cloudUser != null) {
+                                    if (cloudUser.getId() == userId || (cloudUser.getEmail() != null && cloudUser.getEmail().equalsIgnoreCase(sessionManager.getEmail()))) {
+                                        if (cloudUser.getProfileImage() != null && !cloudUser.getProfileImage().trim().isEmpty()) {
+                                            String cloudImg = cloudUser.getProfileImage();
+                                            sessionManager.setProfileImage(cloudImg);
+                                            runOnUiThread(() -> {
+                                                if (imgUserAvatar != null) {
+                                                    ImageUtils.loadProfileImage(AcceuilActivity.this, cloudImg, imgUserAvatar);
+                                                }
+                                                updateNavHeaderData();
+                                                if (storyAdapter != null) {
+                                                    storyAdapter.setCurrentUserAvatar(cloudImg);
+                                                    storyAdapter.notifyDataSetChanged();
+                                                }
+                                            });
+                                        }
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+
+                        @Override
+                        public void onCancelled(com.google.firebase.database.DatabaseError error) {}
+                    });
         }
     }
 
+    /**
+     * Affiche un sélecteur d'options pour joindre des photos (simple ou multiple)
+     * ou des vidéos à une publication.
+     */
     private void showPostMediaSelectionOptions() {
         String[] options = {
-                "Prendre/Choisir une photo",
-                "Plusieurs photos (Jusqu'à 10)"
+                getString(R.string.dialog_option_take_photo),
+                getString(R.string.dialog_option_record_video),
+                getString(R.string.dialog_option_choose_photo),
+                getString(R.string.dialog_option_multiple_photos)
         };
         new AlertDialog.Builder(this)
-                .setTitle("Joindre une photo")
+                .setTitle(getString(R.string.dialog_title_attach_photo))
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
-                        launchPostImageCropper();
+                        if (td.teladoum.baobab.utils.CameraHelper.checkAndRequestCameraPermission(this)) {
+                            launchCameraForPost();
+                        }
                     } else if (which == 1) {
-                        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                        intent.setType("image/*");
+                        if (td.teladoum.baobab.utils.CameraHelper.checkAndRequestCameraPermission(this)) {
+                            launchVideoRecordingForPost();
+                        }
+                    } else if (which == 2) {
+                        launchPostImageCropper();
+                    } else if (which == 3) {
+                        Intent intent = new Intent(Intent.ACTION_PICK);
+                        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
                         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
-                        multiplePostImagePickerLauncher.launch(Intent.createChooser(intent, "Sélectionner des photos"));
+                        intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                        multiplePostImagePickerLauncher.launch(intent);
                     }
                 })
                 .show();
     }
 
+    /**
+     * Valide et publie une nouvelle publication (texte, photos ou vidéo)
+     * sur le fil d'actualité.
+     */
     private void publishPost() {
         String content = etPostContent.getText().toString().trim();
 
         if (content.isEmpty() && selectedPostImageUris.isEmpty() && selectedPostImageUri == null && selectedPostVideoUri == null) {
-            Toasty.warning(this, "Écrivez un texte ou sélectionnez une photo/vidéo", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.acceuil_empty_post_warning), Toasty.LENGTH_SHORT).show();
             return;
         }
 
@@ -1298,7 +1550,7 @@ public class AcceuilActivity extends AppCompatActivity {
             loadPosts();
         } else {
             if (btnPublishPost != null) btnPublishPost.setVisibility(View.VISIBLE);
-            Toasty.error(this, "Erreur lors de la publication", Toasty.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.acceuil_publish_error), Toasty.LENGTH_SHORT).show();
         }
     }
 
@@ -1312,47 +1564,12 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private void loadPosts() {
         List<Post> newPosts = postRepository.getAllPosts(sessionManager.getUserId());
-        if (newPosts != null) {
-            FriendRepository friendRepo = new FriendRepository(this);
-            int currentUserId = sessionManager.getUserId();
-
-            newPosts.sort((p1, p2) -> {
-                if (p1.isPinned() && !p2.isPinned()) return -1;
-                if (!p1.isPinned() && p2.isPinned()) return 1;
-
-                double score1 = calculatePostScore(p1, currentUserId, friendRepo);
-                double score2 = calculatePostScore(p2, currentUserId, friendRepo);
-                return Double.compare(score2, score1);
-            });
-        }
         fullPostList.clear();
-        if (newPosts != null) fullPostList.addAll(newPosts);
+        fullPostList.addAll(newPosts);
 
         postList.clear();
-        if (newPosts != null) postList.addAll(newPosts);
+        postList.addAll(newPosts);
         postAdapter.updatePosts(postList);
-    }
-
-    private double calculatePostScore(Post post, int currentUserId, FriendRepository friendRepo) {
-        if (post.isPinned()) return Double.MAX_VALUE;
-
-        double likesWeight = 2.0;
-        double commentsWeight = 3.0;
-        double sharesWeight = 1.5;
-
-        double baseScore = (post.getLikesCount() * likesWeight) +
-                           (post.getCommentsCount() * commentsWeight) +
-                           (post.getSharesCount() * sharesWeight);
-
-        boolean isSelf = post.getUserId() == currentUserId;
-        boolean isFriend = friendRepo.isFriend(currentUserId, post.getUserId());
-        if (isSelf || isFriend) {
-            baseScore += 15.0;
-        }
-
-        long hoursOld = td.teladoum.baobab.utils.TimeUtils.getHoursSince(post.getCreatedAt());
-        double gravity = 1.5;
-        return baseScore / Math.pow(hoursOld + 2.0, gravity);
     }
 
     /**
@@ -1387,7 +1604,7 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private void showEditPostDialog(Post post) {
         if (!TimeUtils.isWithinHours(post.getCreatedAt(), 10)) {
-            Toasty.warning(this, "Modification de la publication impossible après 10 heures", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.acceuil_edit_time_limit), Toasty.LENGTH_SHORT).show();
             return;
         }
 
@@ -1412,7 +1629,7 @@ public class AcceuilActivity extends AppCompatActivity {
             container.addView(imgPreview);
 
             Button btnRemoveImg = new Button(this);
-            btnRemoveImg.setText("Supprimer la photo");
+            btnRemoveImg.setText(R.string.remove_photo);
             btnRemoveImg.setOnClickListener(v -> {
                 updatedImagePath[0] = null;
                 imgPreview.setVisibility(View.GONE);
@@ -1422,16 +1639,16 @@ public class AcceuilActivity extends AppCompatActivity {
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Modifier la publication")
+                .setTitle(getString(R.string.dialog_title_edit_publication))
                 .setView(container)
                 .setPositiveButton("Enregistrer", (dialog, which) -> {
                     String newText = etEditContent.getText().toString().trim();
                     boolean updated = postRepository.updatePost(post.getId(), sessionManager.getUserId(), newText, updatedImagePath[0]);
                     if (updated) {
-                        Toasty.success(AcceuilActivity.this, "Publication modifiée !", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(AcceuilActivity.this, getString(R.string.acceuil_post_modified), Toasty.LENGTH_SHORT).show();
                         loadPosts();
                     } else {
-                        Toasty.error(AcceuilActivity.this, "Erreur de modification", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(AcceuilActivity.this, getString(R.string.acceuil_edit_error), Toasty.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("Annuler", null)
@@ -1440,15 +1657,15 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private void showDeletePostDialog(Post post) {
         new AlertDialog.Builder(this)
-                .setTitle("Supprimer la publication")
-                .setMessage("Voulez-vous vraiment supprimer cette publication ?")
+                .setTitle(getString(R.string.dialog_title_delete_publication))
+                .setMessage(getString(R.string.dialog_msg_delete_publication))
                 .setPositiveButton("Supprimer", (dialog, which) -> {
                     boolean deleted = postRepository.deletePost(post.getId(), sessionManager.getUserId());
                     if (deleted) {
-                        Toasty.success(AcceuilActivity.this, "Publication supprimée", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(AcceuilActivity.this, getString(R.string.acceuil_post_deleted), Toasty.LENGTH_SHORT).show();
                         loadPosts();
                     } else {
-                        Toasty.warning(AcceuilActivity.this, "Erreur de suppression", Toasty.LENGTH_SHORT).show();
+                        Toasty.warning(AcceuilActivity.this, getString(R.string.acceuil_delete_error), Toasty.LENGTH_SHORT).show();
                     }
                 })
                 .setNegativeButton("Annuler", null)
@@ -1457,113 +1674,246 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private void showImagePreviewDialog(String imagePath) {
         if (imagePath == null || imagePath.trim().isEmpty()) return;
-
-        dismissActiveDialogs();
-
-        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_image_preview, null);
-        ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
-        ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
-        ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);
-        if (ibDownload != null) {
-            ibDownload.bringToFront();
-            ibDownload.setOnClickListener(v -> ImageUtils.downloadImageToGallery(this, imagePath));
-        }
-        View layoutPreviewBottom = dialogView.findViewById(R.id.layoutPreviewBottom);
-        if (layoutPreviewBottom != null) {
-            layoutPreviewBottom.setVisibility(View.GONE);
-        }
-
-        ImageUtils.loadFullImage(this, imagePath, imgEnlarged);
-        if (imgEnlarged != null) {
-            ImageUtils.enablePinchToZoom(imgEnlarged);
-        }
-
-        activeImageDialog = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-                .setView(dialogView)
-                .create();
-
-        if (ibClose != null) {
-            ibClose.bringToFront();
-            ibClose.setOnClickListener(v -> DialogUtils.safeDismiss(activeImageDialog));
-        }
-
-        activeImageDialog.setOnDismissListener(d -> activeImageDialog = null);
-        activeImageDialog.show();
+        java.util.List<String> list = new java.util.ArrayList<>();
+        list.add(imagePath);
+        showImagePreviewDialogHelper(list, null, imagePath);
     }
 
     private void showImagePreviewDialog(Post post) {
-        if (post == null || post.getImagePath() == null || post.getImagePath().trim().isEmpty())
+        if (post == null) return;
+        java.util.List<String> imageList = post.getImageList();
+        if (imageList.isEmpty() && post.getImagePath() != null && !post.getImagePath().trim().isEmpty() && !post.getImagePath().equalsIgnoreCase("null")) {
+            imageList.add(post.getImagePath().trim());
+        }
+        if (imageList.isEmpty()) {
+            if (post.getVideoPath() != null && !post.getVideoPath().trim().isEmpty()) {
+                showVideoPlayerDialog(post.getVideoPath());
+            }
             return;
+        }
+        showImagePreviewDialogHelper(imageList, post, null);
+    }
 
+    private void showImagePreviewDialogHelper(java.util.List<String> imageList, Post post, String singleImagePath) {
         dismissActiveDialogs();
 
         View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_image_preview, null);
+        androidx.viewpager2.widget.ViewPager2 viewPagerPreview = dialogView.findViewById(R.id.viewPagerPreview);
         ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
+        TextView tvPageIndicator = dialogView.findViewById(R.id.tvPageIndicator);
         ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
+        ImageButton ibShare = dialogView.findViewById(R.id.ibSharePreview);
         ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);
+
+        if (ibClose != null) ibClose.bringToFront();
+        if (ibShare != null) {
+            ibShare.bringToFront();
+            ibShare.setOnClickListener(v -> {
+                String targetPath = null;
+                if (imageList.size() > 1 && viewPagerPreview != null) {
+                    int currentItem = viewPagerPreview.getCurrentItem();
+                    if (currentItem < imageList.size()) targetPath = imageList.get(currentItem);
+                } else if (!imageList.isEmpty()) {
+                    targetPath = imageList.get(0);
+                } else if (singleImagePath != null) {
+                    targetPath = singleImagePath;
+                }
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                shareIntent.putExtra(Intent.EXTRA_TEXT, "Regarde cette image sur BaobabTD : " + (targetPath != null ? targetPath : ""));
+                startActivity(Intent.createChooser(shareIntent, getString(R.string.share_via)));
+            });
+        }
         if (ibDownload != null) {
             ibDownload.bringToFront();
-            ibDownload.setOnClickListener(v -> ImageUtils.downloadImageToGallery(this, post.getImagePath()));
+            ibDownload.setOnClickListener(v -> {
+                if (imageList.size() > 1 && viewPagerPreview != null) {
+                    int currentItem = viewPagerPreview.getCurrentItem();
+                    if (currentItem < imageList.size()) {
+                        ImageUtils.downloadImageToGallery(this, imageList.get(currentItem));
+                    }
+                } else if (!imageList.isEmpty()) {
+                    ImageUtils.downloadImageToGallery(this, imageList.get(0));
+                }
+            });
         }
+
+        if (imageList.size() > 1) {
+            if (viewPagerPreview != null) viewPagerPreview.setVisibility(View.VISIBLE);
+            if (imgEnlarged != null) imgEnlarged.setVisibility(View.GONE);
+
+            td.teladoum.baobab.adapters.ImagePreviewPagerAdapter adapter = new td.teladoum.baobab.adapters.ImagePreviewPagerAdapter(this, imageList);
+            adapter.setOnItemLongClickListener(imagePath -> {
+                if (post != null && post.getUserId() == sessionManager.getUserId()) {
+                    showAuthorPostImageOptionsDialog(imagePath, post);
+                    return true;
+                }
+                return false;
+            });
+            if (viewPagerPreview != null) {
+                viewPagerPreview.setAdapter(adapter);
+            }
+            if (tvPageIndicator != null) {
+                tvPageIndicator.setVisibility(View.VISIBLE);
+                tvPageIndicator.setText("1 / " + imageList.size());
+                if (viewPagerPreview != null) {
+                    viewPagerPreview.registerOnPageChangeCallback(new androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+                        @Override
+                        public void onPageSelected(int position) {
+                            super.onPageSelected(position);
+                            tvPageIndicator.setText((position + 1) + " / " + imageList.size());
+                        }
+                    });
+                }
+            }
+        } else {
+            if (viewPagerPreview != null) viewPagerPreview.setVisibility(View.GONE);
+            if (tvPageIndicator != null) tvPageIndicator.setVisibility(View.GONE);
+            if (imgEnlarged != null) {
+                imgEnlarged.setVisibility(View.VISIBLE);
+                if (!imageList.isEmpty()) {
+                    ImageUtils.loadFullImage(this, imageList.get(0), imgEnlarged);
+                }
+                ImageUtils.enablePinchToZoom(imgEnlarged);
+                imgEnlarged.setOnLongClickListener(v -> {
+                    if (post != null && post.getUserId() == sessionManager.getUserId()) {
+                        showAuthorPostImageOptionsDialog(imageList.isEmpty() ? null : imageList.get(0), post);
+                        return true;
+                    }
+                    return false;
+                });
+            }
+        }
+
         View layoutPreviewBottom = dialogView.findViewById(R.id.layoutPreviewBottom);
         TextView tvPreviewAuthorName = dialogView.findViewById(R.id.tvPreviewAuthorName);
         TextView tvPreviewStats = dialogView.findViewById(R.id.tvPreviewStats);
         TextView tvPreviewReaction = dialogView.findViewById(R.id.tvPreviewReaction);
 
-        ImageUtils.loadFullImage(this, post.getImagePath(), imgEnlarged);
-        if (imgEnlarged != null) {
-            ImageUtils.enablePinchToZoom(imgEnlarged);
-        }
+        View layoutPreviewPostActions = dialogView.findViewById(R.id.layoutPreviewPostActions);
 
-        if (layoutPreviewBottom != null) {
-            layoutPreviewBottom.setVisibility(View.VISIBLE);
+        if (post != null) {
+            if (layoutPreviewPostActions != null) layoutPreviewPostActions.setVisibility(View.VISIBLE);
 
-            if (tvPreviewAuthorName != null) {
-                if (post.getAuthorName() != null && !post.getAuthorName().isEmpty()) {
-                    tvPreviewAuthorName.setVisibility(View.VISIBLE);
-                    tvPreviewAuthorName.setText(post.getAuthorName());
-                } else {
-                    tvPreviewAuthorName.setVisibility(View.GONE);
-                }
+            Button btnLikePreview = dialogView.findViewById(R.id.btnLikePreview);
+            Button btnCommentPreview = dialogView.findViewById(R.id.btnCommentPreview);
+            Button btnSharePreviewAction = dialogView.findViewById(R.id.btnSharePreviewAction);
+
+            if (btnLikePreview != null) {
+                btnLikePreview.setText(post.isLikedByCurrentUser() ? getString(R.string.btn_liked) : getString(R.string.btn_like_action));
+                btnLikePreview.setOnClickListener(v -> {
+                    boolean nowLiked = postRepository.toggleLikePost(post.getId(), sessionManager.getUserId());
+                    btnLikePreview.setText(nowLiked ? getString(R.string.btn_liked) : getString(R.string.btn_like_action));
+                    Toasty.success(this, getString(R.string.toast_reaction_updated), Toast.LENGTH_SHORT).show();
+
+                    if (tvPreviewStats != null) {
+                        int newLikesCount = td.teladoum.baobab.repositories.PostRepository.getLikesCountForPost(post.getId());
+                        String stats = "👍 " + newLikesCount + "    💬 " + post.getCommentsCount() + "    ↪️ " + post.getSharesCount();
+                        tvPreviewStats.setText(stats);
+                    }
+
+                    if (tvPreviewReaction != null) {
+                        if (nowLiked) {
+                            tvPreviewReaction.setVisibility(View.VISIBLE);
+                            tvPreviewReaction.setText("👍");
+                            tvPreviewReaction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(ContextCompat.getColor(this, R.color.text_color_bleu)));
+                        } else {
+                            tvPreviewReaction.setVisibility(View.GONE);
+                        }
+                    }
+                });
             }
 
-            if (tvPreviewStats != null) {
-                String stats = "👍 " + post.getLikesCount() + "    💬 " + post.getCommentsCount() + "    ↗ " + post.getSharesCount();
-                tvPreviewStats.setText(stats);
+            if (btnSharePreviewAction != null) {
+                btnSharePreviewAction.setOnClickListener(v -> {
+                    postRepository.recordPostShare(post.getId(), sessionManager.getUserId());
+                    Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                    shareIntent.setType("text/plain");
+                    shareIntent.putExtra(Intent.EXTRA_TEXT, getString(R.string.share_post_text_format, post.getAuthorName(), post.getContent() != null ? post.getContent() : ""));
+                    startActivity(Intent.createChooser(shareIntent, getString(R.string.share_via)));
+                });
             }
 
-            if (tvPreviewReaction != null) {
-                String reaction = post.getUserReactionType();
-                String emoji = null;
-                int tintColor = android.graphics.Color.parseColor("#2196F3");
+            if (btnCommentPreview != null) {
+                btnCommentPreview.setText(getString(R.string.btn_comment_count, post.getCommentsCount()));
+                btnCommentPreview.setOnClickListener(v -> {
+                    DialogUtils.safeDismiss(activeImageDialog);
+                    Intent intent = new Intent(this, CommenterActivity.class);
+                    intent.putExtra("post_id", post.getId());
+                    startActivity(intent);
+                });
+            }
 
-                if ("LOVE".equalsIgnoreCase(reaction)) {
-                    emoji = "❤️";
-                    tintColor = android.graphics.Color.RED;
-                } else if ("HAHA".equalsIgnoreCase(reaction)) {
-                    emoji = "😆";
-                    tintColor = android.graphics.Color.parseColor("#FF9800");
-                } else if ("WOW".equalsIgnoreCase(reaction)) {
-                    emoji = "😮";
-                    tintColor = android.graphics.Color.parseColor("#2196F3");
-                } else if ("SAD".equalsIgnoreCase(reaction)) {
-                    emoji = "😢";
-                    tintColor = android.graphics.Color.parseColor("#9C27B0");
-                } else if ("ANGRY".equalsIgnoreCase(reaction)) {
-                    emoji = "😡";
-                    tintColor = android.graphics.Color.RED;
-                } else if ("LIKE".equalsIgnoreCase(reaction) || post.isLikedByCurrentUser()) {
-                    emoji = "👍";
-                    tintColor = android.graphics.Color.parseColor("#2196F3");
+            if (layoutPreviewBottom != null) {
+                layoutPreviewBottom.setVisibility(View.VISIBLE);
+
+                if (tvPreviewAuthorName != null) {
+                    if (post.getAuthorName() != null && !post.getAuthorName().isEmpty()) {
+                        tvPreviewAuthorName.setVisibility(View.VISIBLE);
+                        tvPreviewAuthorName.setText(post.getAuthorName());
+                    } else {
+                        tvPreviewAuthorName.setVisibility(View.GONE);
+                    }
                 }
 
-                if (emoji != null) {
-                    tvPreviewReaction.setVisibility(View.VISIBLE);
-                    tvPreviewReaction.setText(emoji);
-                    tvPreviewReaction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tintColor));
-                } else {
-                    tvPreviewReaction.setVisibility(View.GONE);
+                if (tvPreviewStats != null) {
+                    String stats = "👍 " + post.getLikesCount() + "    💬 " + post.getCommentsCount() + "    ↪️ " + post.getSharesCount();
+                    tvPreviewStats.setText(stats);
                 }
+
+                if (tvPreviewReaction != null) {
+                    String reaction = post.getUserReactionType();
+                    String emoji = null;
+                    int tintColor = ContextCompat.getColor(this, R.color.text_color_bleu);
+
+                    if ("LOVE".equalsIgnoreCase(reaction)) {
+                        emoji = "❤️";
+                        tintColor = android.graphics.Color.RED;
+                    } else if ("HAHA".equalsIgnoreCase(reaction)) {
+                        emoji = "😆";
+                        tintColor = ContextCompat.getColor(this, R.color.color_orange_reaction);
+                    } else if ("WOW".equalsIgnoreCase(reaction)) {
+                        emoji = "😮";
+                        tintColor = ContextCompat.getColor(this, R.color.text_color_bleu);
+                    } else if ("SAD".equalsIgnoreCase(reaction)) {
+                        emoji = "😢";
+                        tintColor = ContextCompat.getColor(this, R.color.color_purple_reaction);
+                    } else if ("ANGRY".equalsIgnoreCase(reaction)) {
+                        emoji = "😡";
+                        tintColor = android.graphics.Color.RED;
+                    } else if ("LIKE".equalsIgnoreCase(reaction) || post.isLikedByCurrentUser()) {
+                        emoji = "👍";
+                        tintColor = ContextCompat.getColor(this, R.color.text_color_bleu);
+                    }
+
+                    if (emoji != null) {
+                        tvPreviewReaction.setVisibility(View.VISIBLE);
+                        tvPreviewReaction.setText(emoji);
+                        tvPreviewReaction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tintColor));
+                    } else {
+                        tvPreviewReaction.setVisibility(View.GONE);
+                    }
+                }
+            }
+        } else {
+            if (layoutPreviewPostActions != null) layoutPreviewPostActions.setVisibility(View.GONE);
+
+            if (layoutPreviewBottom != null) {
+                layoutPreviewBottom.setVisibility(View.VISIBLE);
+                if (tvPreviewAuthorName != null) tvPreviewAuthorName.setVisibility(View.GONE);
+                if (tvPreviewStats != null) tvPreviewStats.setVisibility(View.GONE);
+                if (tvPreviewReaction != null) tvPreviewReaction.setVisibility(View.GONE);
+            }
+
+            if (imgEnlarged != null) {
+                ImageUtils.enablePinchToZoom(imgEnlarged);
+                imgEnlarged.setOnLongClickListener(v -> {
+                    showImageOptionsDialog(singleImagePath, () -> {
+                        Toasty.success(this, "Photo supprimée", Toast.LENGTH_SHORT).show();
+                        DialogUtils.safeDismiss(activeImageDialog);
+                    });
+                    return true;
+                });
             }
         }
 
@@ -1575,9 +1925,94 @@ public class AcceuilActivity extends AppCompatActivity {
             ibClose.bringToFront();
             ibClose.setOnClickListener(v -> DialogUtils.safeDismiss(activeImageDialog));
         }
-
-        activeImageDialog.setOnDismissListener(d -> activeImageDialog = null);
+        activeImageDialog.setOnDismissListener(d -> {
+            activeImageDialog = null;
+            loadPosts();
+        });
         activeImageDialog.show();
+    }
+
+    private void showAuthorPostImageOptionsDialog(String imagePath, Post post) {
+        if (post == null || post.getUserId() != sessionManager.getUserId()) return;
+
+        CharSequence[] options = new CharSequence[]{
+                "Définir comme photo de profil",
+                "Publier en story",
+                "Supprimer"
+        };
+
+        new AlertDialog.Builder(this)
+                .setTitle("Options de la photo")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        if (imagePath != null && !imagePath.trim().isEmpty()) {
+                            userRepository.updateUserProfileImage(sessionManager.getUserId(), imagePath);
+                            sessionManager.setProfileImage(imagePath);
+                            Toasty.success(this, "Photo de profil mise à jour avec succès !", Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (which == 1) {
+                        if (imagePath != null && !imagePath.trim().isEmpty()) {
+                            StoryRepository storyRepo = new StoryRepository(this);
+                            boolean success = storyRepo.createStory(sessionManager.getUserId(), imagePath, "");
+                            if (success) {
+                                Toasty.success(this, "Photo publiée en story avec succès !", Toast.LENGTH_SHORT).show();
+                            } else {
+                                Toasty.error(this, "Erreur lors de la publication en story", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    } else if (which == 2) {
+                        new AlertDialog.Builder(this)
+                                .setTitle(getString(R.string.dialog_title_delete_photo))
+                                .setMessage(getString(R.string.dialog_msg_delete_photo))
+                                .setPositiveButton("Supprimer", (d, w) -> {
+                                    postRepository.deletePost(post.getId(), sessionManager.getUserId());
+                                    Toasty.success(this, "Publication supprimée", Toast.LENGTH_SHORT).show();
+                                    DialogUtils.safeDismiss(activeImageDialog);
+                                    loadPosts();
+                                })
+                                .setNegativeButton("Annuler", null)
+                                .show();
+                    }
+                })
+                .show();
+    }
+
+    private void showImageOptionsDialog(String imagePath, Runnable onDelete) {
+        CharSequence[] options = onDelete != null ?
+                new CharSequence[]{"Définir comme photo de profil", "Publier en story", "Supprimer"} :
+                new CharSequence[]{"Définir comme photo de profil", "Publier en story"};
+
+        new AlertDialog.Builder(this)
+                .setTitle("Options de la photo")
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        if (imagePath != null && !imagePath.trim().isEmpty()) {
+                            userRepository.updateUserProfileImage(sessionManager.getUserId(), imagePath);
+                            sessionManager.setProfileImage(imagePath);
+                            Toasty.success(this, "Photo de profil mise à jour avec succès !", Toast.LENGTH_SHORT).show();
+                        }
+                    } else if (which == 1) {
+                        if (imagePath != null && !imagePath.trim().isEmpty()) {
+                            StoryRepository storyRepo = new StoryRepository(this);
+                            boolean success = storyRepo.createStory(sessionManager.getUserId(), imagePath, "");
+                            if (success) {
+                                Toasty.success(this, "Photo publiée en story avec succès !", Toast.LENGTH_SHORT).show();
+                            } else {
+                                Toasty.error(this, "Erreur lors de la publication en story", Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    } else if (which == 2 && onDelete != null) {
+                        new AlertDialog.Builder(this)
+                                .setTitle(getString(R.string.dialog_title_delete_photo))
+                                .setMessage(getString(R.string.dialog_msg_delete_photo))
+                                .setPositiveButton("Supprimer", (d, w) -> {
+                                    onDelete.run();
+                                })
+                                .setNegativeButton("Annuler", null)
+                                .show();
+                    }
+                })
+                .show();
     }
 
     @Override
@@ -1588,7 +2023,7 @@ public class AcceuilActivity extends AppCompatActivity {
         if (searchItem != null) {
             SearchView searchView = (SearchView) searchItem.getActionView();
             if (searchView != null) {
-                searchView.setQueryHint("Rechercher un post...");
+                searchView.setQueryHint(getString(R.string.hint_search_post));
                 searchView.setOnQueryTextListener(new SearchView.OnQueryTextListener() {
                     @Override
                     public boolean onQueryTextSubmit(String query) {
@@ -1611,7 +2046,7 @@ public class AcceuilActivity extends AppCompatActivity {
             if (actionView != null) {
                 tvMessageBadge = actionView.findViewById(R.id.tvMessageBadge);
                 actionView.setOnClickListener(v -> {
-                    startActivity(new Intent(AcceuilActivity.this, MainActivity.class));
+                    startActivity(new Intent(AcceuilActivity.this, MessageActivity.class));
                 });
             }
         }
@@ -1640,9 +2075,33 @@ public class AcceuilActivity extends AppCompatActivity {
     private void updateNotificationBadge() {
         if (sessionManager == null) return;
         int currentUserId = sessionManager.getUserId();
+        if (currentUserId <= 0) return;
+
+        if (notificationRepository != null) {
+            notificationRepository.loadNotificationsFromCloud(currentUserId, () -> {
+                runOnUiThread(() -> {
+                    int unreadNotifs = notificationRepository.getUnreadNotificationCount(currentUserId);
+                    int unreadMessages = conversationRepository != null ? conversationRepository.getTotalUnreadCount(currentUserId) : 0;
+                    updateBadgeViews(unreadNotifs, unreadMessages);
+                });
+            });
+        }
+        if (conversationRepository != null) {
+            conversationRepository.syncConversationsFromCloud(currentUserId, () -> {
+                runOnUiThread(() -> {
+                    int unreadNotifs = notificationRepository != null ? notificationRepository.getUnreadNotificationCount(currentUserId) : 0;
+                    int unreadMessages = conversationRepository.getTotalUnreadCount(currentUserId);
+                    updateBadgeViews(unreadNotifs, unreadMessages);
+                });
+            });
+        }
+
         int unreadNotifs = notificationRepository != null ? notificationRepository.getUnreadNotificationCount(currentUserId) : 0;
         int unreadMessages = conversationRepository != null ? conversationRepository.getTotalUnreadCount(currentUserId) : 0;
+        updateBadgeViews(unreadNotifs, unreadMessages);
+    }
 
+    private void updateBadgeViews(int unreadNotifs, int unreadMessages) {
         if (tvNotificationBadge != null) {
             if (unreadNotifs > 0) {
                 tvNotificationBadge.setVisibility(View.VISIBLE);
@@ -1682,7 +2141,7 @@ public class AcceuilActivity extends AppCompatActivity {
             startActivity(new Intent(AcceuilActivity.this, NotificationActivity.class));
             return true;
         } else if (id == R.id.action_messages) {
-            startActivity(new Intent(AcceuilActivity.this, MainActivity.class));
+            startActivity(new Intent(AcceuilActivity.this, MessageActivity.class));
             return true;
         } else if (id == R.id.action_friends) {
             startActivity(new Intent(AcceuilActivity.this, AmiActivity.class));
@@ -1693,6 +2152,10 @@ public class AcceuilActivity extends AppCompatActivity {
 
     private static boolean isEmailCheckPrompted = false;
 
+    /**
+     * Vérifie si l'adresse e-mail de l'utilisateur actuel est vérifiée
+     * et affiche une alerte si nécessaire.
+     */
     private void checkEmailVerification() {
         com.google.firebase.auth.FirebaseUser fbUser = FirebaseHelper.getInstance().getAuth().getCurrentUser();
         if (fbUser == null || fbUser.getEmail() == null) return;
@@ -1713,18 +2176,18 @@ public class AcceuilActivity extends AppCompatActivity {
 
             isEmailCheckPrompted = true;
             new AlertDialog.Builder(this)
-                    .setTitle("Vérification e-mail requise 📩")
-                    .setMessage("Votre adresse e-mail (" + email + ") n'a pas encore été vérifiée. Veuillez consulter votre boîte de réception pour valider votre compte.")
-                    .setPositiveButton("Renvoyer l'e-mail 📩", (dialog, which) -> {
+                    .setTitle(getString(R.string.dialog_title_email_verification_required))
+                    .setMessage(getString(R.string.dialog_msg_email_verification_required, email))
+                    .setPositiveButton("Renvoyer l'e-mail", (dialog, which) -> {
                         fbUser.sendEmailVerification();
-                        Toasty.success(this, "E-mail de vérification renvoyé avec succès !", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.acceuil_email_verification_resent), Toasty.LENGTH_SHORT).show();
                     })
-                    .setNeutralButton("J'ai vérifié 🔄", (dialog, which) -> {
+                    .setNeutralButton("J'ai vérifié", (dialog, which) -> {
                         fbUser.reload().addOnCompleteListener(reloadTask -> {
                             if (fbUser.isEmailVerified()) {
-                                Toasty.success(this, "E-mail vérifié avec succès ! 🎉", Toasty.LENGTH_SHORT).show();
+                                Toasty.success(this, getString(R.string.acceuil_email_verified), Toasty.LENGTH_SHORT).show();
                             } else {
-                                Toasty.warning(this, "E-mail non encore vérifié. Veuillez cliquer sur le lien reçu.", Toasty.LENGTH_SHORT).show();
+                                Toasty.warning(this, getString(R.string.acceuil_email_not_verified), Toasty.LENGTH_SHORT).show();
                             }
                         });
                     })
@@ -1760,7 +2223,7 @@ public class AcceuilActivity extends AppCompatActivity {
             int postsSynced = PostRepository.syncPendingPosts(this);
             int messagesSynced = MessageRepository.syncPendingMessages(this);
             if (postsSynced > 0 || messagesSynced > 0) {
-                Toasty.success(this, "🚀 Connexion rétablie : " + (postsSynced + messagesSynced) + " élément(s) synchronisé(s) !", Toasty.LENGTH_LONG).show();
+                Toasty.success(this, getString(R.string.acceuil_connection_restored_format, postsSynced + messagesSynced), Toasty.LENGTH_LONG).show();
                 loadPosts();
             }
         } else {
@@ -1768,7 +2231,7 @@ public class AcceuilActivity extends AppCompatActivity {
             List<Message> pendingMessages = MessageRepository.getOfflinePendingMessages(this);
             int pendingCount = pendingPosts.size() + pendingMessages.size();
             if (pendingCount > 0) {
-                Toasty.warning(this, "⚡ Mode Hors-Ligne : " + pendingCount + " élément(s) en attente de synchronisation.", Toasty.LENGTH_SHORT).show();
+                Toasty.warning(this, getString(R.string.acceuil_offline_pending_format, pendingCount), Toast.LENGTH_SHORT).show();
             }
         }
     }
@@ -1778,6 +2241,87 @@ public class AcceuilActivity extends AppCompatActivity {
         super.onPause();
         android.widget.FrameLayout adBannerContainer = findViewById(R.id.adBannerContainer);
         AdMobManager.pauseBannerAd(adBannerContainer);
+    }
+
+    private void showStoryInsightsDialog(Story story) {
+        if (story == null) return;
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_story_insights, null);
+        TextView btnTabViews = dialogView.findViewById(R.id.btnTabViews);
+        TextView btnTabComments = dialogView.findViewById(R.id.btnTabComments);
+        RecyclerView rvStoryInsights = dialogView.findViewById(R.id.rvStoryInsights);
+
+        rvStoryInsights.setLayoutManager(new LinearLayoutManager(this));
+
+        AlertDialog insightsDialog = new AlertDialog.Builder(this)
+                .setView(dialogView)
+                .create();
+
+        List<User> viewers = storyRepository.getStoryViewers(story.getId(), userRepository);
+        StoryInsightsAdapter viewersAdapter = new StoryInsightsAdapter(viewers, null);
+
+        btnTabViews.setOnClickListener(v -> rvStoryInsights.setAdapter(viewersAdapter));
+        btnTabComments.setOnClickListener(v -> {
+            storyRepository.getStoryCommentsFromCloud(story.getId(), comments -> {
+                rvStoryInsights.setAdapter(new StoryInsightsAdapter(null, comments));
+            });
+        });
+
+        rvStoryInsights.setAdapter(viewersAdapter);
+        insightsDialog.show();
+    }
+
+    private static class StoryInsightsAdapter extends RecyclerView.Adapter<StoryInsightsAdapter.ViewHolder> {
+        private final List<User> viewers;
+        private final List<td.teladoum.baobab.models.StoryCommentItem> comments;
+
+        public StoryInsightsAdapter(List<User> viewers, List<td.teladoum.baobab.models.StoryCommentItem> comments) {
+            this.viewers = viewers;
+            this.comments = comments;
+        }
+
+        @NonNull
+        @Override
+        public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_story_insight, parent, false);
+            return new ViewHolder(view);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
+            if (viewers != null) {
+                User u = viewers.get(position);
+                holder.tvName.setText(u.getName() != null ? u.getName() : "Utilisateur");
+                if (holder.tvComment != null) holder.tvComment.setVisibility(View.GONE);
+                ImageUtils.loadProfileImage(holder.itemView.getContext(), u.getProfileImage(), holder.imgAvatar);
+            } else if (comments != null) {
+                td.teladoum.baobab.models.StoryCommentItem c = comments.get(position);
+                holder.tvName.setText(c.userName != null ? c.userName : "Utilisateur");
+                if (holder.tvComment != null) {
+                    holder.tvComment.setVisibility(View.VISIBLE);
+                    holder.tvComment.setText(c.comment);
+                }
+                ImageUtils.loadProfileImage(holder.itemView.getContext(), c.userAvatar, holder.imgAvatar);
+            }
+        }
+
+        @Override
+        public int getItemCount() {
+            if (viewers != null) return viewers.size();
+            if (comments != null) return comments.size();
+            return 0;
+        }
+
+        static class ViewHolder extends RecyclerView.ViewHolder {
+            ImageView imgAvatar;
+            TextView tvName, tvComment;
+
+            public ViewHolder(@NonNull View itemView) {
+                super(itemView);
+                imgAvatar = itemView.findViewById(R.id.imgInsightAvatar);
+                tvName = itemView.findViewById(R.id.tvInsightName);
+                tvComment = itemView.findViewById(R.id.tvInsightComment);
+            }
+        }
     }
 
     @Override
@@ -1821,5 +2365,17 @@ public class AcceuilActivity extends AppCompatActivity {
             activeImageDialog = null;
         }
     }
+
+    private void redirectToCreateProfile(String email) {
+        if (isFinishing() || isDestroyed()) return;
+        Intent setupIntent = new Intent(AcceuilActivity.this, CreateProfileActivity.class);
+        setupIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+        if (email != null && !email.isEmpty()) {
+            setupIntent.putExtra("email", email);
+        }
+        startActivity(setupIntent);
+        finish();
+    }
+
 }
 

@@ -3,6 +3,7 @@ package td.teladoum.baobab.activities;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -11,8 +12,12 @@ import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.Spinner;
 import android.widget.TextView;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.widget.Toast;
 
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.app.AppCompatDelegate;
@@ -20,18 +25,21 @@ import androidx.appcompat.widget.Toolbar;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
+import com.canhub.cropper.CropImageContract;
+import com.canhub.cropper.CropImageContractOptions;
+import com.canhub.cropper.CropImageOptions;
 import com.google.android.material.switchmaterial.SwitchMaterial;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.FirebaseDatabase;
 
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.helpers.LocaleHelper;
 import td.teladoum.baobab.models.User;
-import td.teladoum.baobab.repositories.NotificationRepository;
 import td.teladoum.baobab.repositories.UserRepository;
 import td.teladoum.baobab.utils.PasswordUtils;
 import td.teladoum.baobab.utils.SessionManager;
@@ -39,7 +47,7 @@ import td.teladoum.baobab.utils.SessionManager;
 /**
  * Activité des paramètres de l'application.
  * Permet de gérer le statut en ligne, les notifications, le mode sombre (Dark Mode),
- * l'activation des publicités, la confidentialité des données et la réinitialisation du mot de passe.
+ * l'activation des publicités, la modification du numéro/email et la sécurité du compte.
  */
 public class ParametreActivity extends AppCompatActivity {
 
@@ -51,7 +59,6 @@ public class ParametreActivity extends AppCompatActivity {
     private Button btnChangeEmailParam;
     private Button btnChangePasswordParam;
     private Button btnPrivacyPolicyParam;
-    private Button btnDeleteAccountParam;
     private Button btnAdminPanel;
     private Button btnVerifyEmailParam, btnBlockedUsersParam;
     private SwitchMaterial switchBiometricLogin;
@@ -61,29 +68,19 @@ public class ParametreActivity extends AppCompatActivity {
     private SessionManager sessionManager;
     private int currentUserId;
 
+    /**
+     * [CYCLE DE VIE - onCreate]
+     * Initialise l'activité, configure l'affichage Edge-to-Edge, la barre d'outils,
+     * charge les préférences partagées et appelle les méthodes d'initialisation des vues, des paramètres et des écouteurs.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_parametre);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
-
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
-            // true = icônes sombres (pour fond clair), false = icônes blanches (pour fond sombre)
             controller.setAppearanceLightStatusBars(true);
             controller.setAppearanceLightNavigationBars(true);
         }
@@ -92,7 +89,9 @@ public class ParametreActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
+            getSupportActionBar().setDisplayShowTitleEnabled(true);
         }
+        toolbar.setNavigationOnClickListener(v -> finish());
 
         prefs = getSharedPreferences("MessagesSession", MODE_PRIVATE);
         userRepository = new UserRepository(this);
@@ -104,6 +103,9 @@ public class ParametreActivity extends AppCompatActivity {
         setupListeners();
     }
 
+    /**
+     * Lie les composants graphiques du fichier XML (interrupteurs, boutons) aux variables Java.
+     */
     private void initViews() {
         switchOnlineStatus = findViewById(R.id.switchOnlineStatus);
         switchNotifications = findViewById(R.id.switchNotifications);
@@ -113,13 +115,15 @@ public class ParametreActivity extends AppCompatActivity {
         btnChangeEmailParam = findViewById(R.id.btnChangeEmailParam);
         btnChangePasswordParam = findViewById(R.id.btnChangePasswordParam);
         btnPrivacyPolicyParam = findViewById(R.id.btnPrivacyPolicyParam);
-        btnDeleteAccountParam = findViewById(R.id.btnDeleteAccountParam);
         btnAdminPanel = findViewById(R.id.btnAdminPanel);
         btnVerifyEmailParam = findViewById(R.id.btnVerifyEmailParam);
         btnBlockedUsersParam = findViewById(R.id.btnBlockedUsersParam);
         switchBiometricLogin = findViewById(R.id.switchBiometricLogin);
     }
 
+    /**
+     * Charge et affiche l'état actuel des préférences utilisateur (mode en ligne, notifications, mode sombre, langue, etc.).
+     */
     private void loadSettings() {
         boolean online = prefs.getBoolean("is_online", true);
         boolean notifications = prefs.getBoolean("notifications_enabled", true);
@@ -140,187 +144,300 @@ public class ParametreActivity extends AppCompatActivity {
         if (switchBiometricLogin != null) {
             switchBiometricLogin.setOnCheckedChangeListener(null);
             switchBiometricLogin.setChecked(sessionPrefs.getBoolean("biometric_login_enabled", false));
-            switchBiometricLogin.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                if (isChecked && !td.teladoum.baobab.helpers.BiometricHelper.canAuthenticate(this)) {
-                    Toasty.warning(this, "L'authentification biométrique n'est pas configurée sur cet appareil", Toasty.LENGTH_LONG).show();
-                    switchBiometricLogin.setChecked(false);
-                    return;
-                }
-                sessionPrefs.edit().putBoolean("biometric_login_enabled", isChecked).apply();
-                Toasty.info(this, isChecked ? "Connexion biométrique activée 👆" : "Connexion biométrique désactivée", Toasty.LENGTH_SHORT).show();
-            });
         }
 
-        User currentUser = userRepository.getUserById(currentUserId);
-        if (currentUser != null) {
-            if (switchPrivateProfile != null) {
-                switchPrivateProfile.setChecked(currentUser.isPrivateProfile());
+        User currentUserObj = userRepository.getUserById(currentUserId);
+        String sessionEmail = sessionManager.getEmail();
+        boolean isPhoneUser = sessionEmail != null && (sessionEmail.startsWith("phone_") || sessionEmail.contains("@baobabtd.app"));
+
+        View emailLayout = findViewById(R.id.email_layout);
+        View phoneLayout = findViewById(R.id.phone_layout);
+        if (emailLayout != null) {
+            emailLayout.setVisibility(isPhoneUser ? View.GONE : View.VISIBLE);
+        }
+        if (phoneLayout != null) {
+            phoneLayout.setVisibility(isPhoneUser ? View.VISIBLE : View.GONE);
+        }
+
+        if (btnChangeEmailParam != null) {
+            btnChangeEmailParam.setText(isPhoneUser ? getString(R.string.param_change_phone) : getString(R.string.param_change_email));
+        }
+
+        if (btnVerifyEmailParam != null) {
+            boolean isPhoneVerified = currentUserObj != null && currentUserObj.isPhoneVerified();
+            com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+            boolean isEmailVerified = fbUser != null && fbUser.isEmailVerified();
+
+            if (isPhoneUser) {
+                btnVerifyEmailParam.setText(isPhoneVerified ? getString(R.string.param_phone_verified) : getString(R.string.param_verify_phone));
+            } else {
+                btnVerifyEmailParam.setText(isEmailVerified ? getString(R.string.param_email_verified) : getString(R.string.param_verify_email));
             }
-            if (btnAdminPanel != null) {
-                btnAdminPanel.setVisibility(currentUser.isAdmin() ? View.VISIBLE : View.GONE);
-            }
-        } else {
-            if (btnAdminPanel != null) {
-                btnAdminPanel.setVisibility(View.GONE);
-            }
+        }
+
+        if (btnAdminPanel != null) {
+            User u = userRepository.getUserById(currentUserId);
+            boolean isAdmin = u != null && (u.isAdmin() || userRepository.isSuperAdmin(currentUserId));
+            btnAdminPanel.setVisibility(isAdmin ? View.VISIBLE : View.GONE);
+        }
+
+        TextView btnLangFrench = findViewById(R.id.btnParamLangFrench);
+        TextView btnLangEnglish = findViewById(R.id.btnParamLangEnglish);
+        TextView btnLangArabic = findViewById(R.id.btnParamLangArabic);
+        TextView btnLangChinese = findViewById(R.id.btnParamLangChinese);
+
+        String currentLang = td.teladoum.baobab.helpers.LocaleHelper.getPersistedLanguage(this, "fr");
+        highlightLanguageButton(currentLang, btnLangFrench, btnLangEnglish, btnLangArabic, btnLangChinese);
+
+        if (btnLangFrench != null) btnLangFrench.setOnClickListener(v -> changeLanguage("fr"));
+        if (btnLangEnglish != null) btnLangEnglish.setOnClickListener(v -> changeLanguage("en"));
+        if (btnLangArabic != null) btnLangArabic.setOnClickListener(v -> changeLanguage("ar"));
+        if (btnLangChinese != null) btnLangChinese.setOnClickListener(v -> changeLanguage("zh"));
+    }
+
+    /**
+     * Modifie la langue de l'application et recrée l'activité si elle est différente de la langue actuelle.
+     */
+    private void changeLanguage(String langCode) {
+        String current = td.teladoum.baobab.helpers.LocaleHelper.getPersistedLanguage(this, "fr");
+        if (!current.equalsIgnoreCase(langCode)) {
+            td.teladoum.baobab.helpers.LocaleHelper.setLocale(this, langCode);
+            recreate();
         }
     }
 
-    private void setupListeners() {
-        setupLanguageSelector();
-        Button btnAppUpdate = findViewById(R.id.btnAppUpdate);
-        if (btnAppUpdate != null) {
-            btnAppUpdate.setOnClickListener(v -> {
-                try {
-                    startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://play.google.com/store/apps/details?id=" + getPackageName())));
-                } catch (Exception e) {
-                    Toasty.error(this, "Impossible d'ouvrir le Play Store", Toasty.LENGTH_SHORT).show();
-                }
-            });
-        }
+    /**
+     * Met en surbrillance (opacité 1.0) le bouton de la langue active et atténue les autres (0.4).
+     */
+    private void highlightLanguageButton(String langCode, TextView btnFr, TextView btnEn, TextView btnAr, TextView btnZh) {
+        if (btnFr != null) btnFr.setAlpha("fr".equalsIgnoreCase(langCode) ? 1.0f : 0.4f);
+        if (btnEn != null) btnEn.setAlpha("en".equalsIgnoreCase(langCode) ? 1.0f : 0.4f);
+        if (btnAr != null) btnAr.setAlpha("ar".equalsIgnoreCase(langCode) ? 1.0f : 0.4f);
+        if (btnZh != null) btnZh.setAlpha("zh".equalsIgnoreCase(langCode) ? 1.0f : 0.4f);
+    }
 
+    /**
+     * Configure tous les écouteurs d'événements (Switchs, boutons de sécurité, modification du profil et panneau admin).
+     */
+    private void setupListeners() {
         switchOnlineStatus.setOnCheckedChangeListener((buttonView, isChecked) -> {
             prefs.edit().putBoolean("is_online", isChecked).apply();
-            userRepository.updateUserOnlineStatus(currentUserId, isChecked);
-            Toasty.info(this, isChecked ? "Présence en ligne activée 🟢" : "Présence en ligne masquée", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, isChecked ? getString(R.string.param_online_status_enabled) : getString(R.string.param_online_status_disabled), Toast.LENGTH_SHORT).show();
         });
 
         switchNotifications.setOnCheckedChangeListener((buttonView, isChecked) -> {
             prefs.edit().putBoolean("notifications_enabled", isChecked).apply();
-            Toasty.info(this, isChecked ? "Notifications activées 🔔" : "Notifications désactivées", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, isChecked ? getString(R.string.param_notifications_enabled) : getString(R.string.param_notifications_disabled), Toast.LENGTH_SHORT).show();
         });
 
         if (switchAds != null) {
             switchAds.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 sessionManager.setAdsEnabled(isChecked);
-                Toasty.info(this, isChecked ? "Publicités activées 📢" : "Publicités désactivées", Toasty.LENGTH_SHORT).show();
+                Toasty.info(this, isChecked ? getString(R.string.param_ads_enabled) : getString(R.string.param_ads_disabled), Toast.LENGTH_SHORT).show();
             });
         }
 
         switchDarkMode.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            if (!buttonView.isPressed()) return;
-
             prefs.edit().putBoolean("dark_mode", isChecked).apply();
             int targetMode = isChecked ? AppCompatDelegate.MODE_NIGHT_YES : AppCompatDelegate.MODE_NIGHT_NO;
-
-            if (AppCompatDelegate.getDefaultNightMode() != targetMode) {
-                AppCompatDelegate.setDefaultNightMode(targetMode);
-            }
+            AppCompatDelegate.setDefaultNightMode(targetMode);
         });
 
-        if (switchPrivateProfile != null) {
-            switchPrivateProfile.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                userRepository.updateUserPrivacy(currentUserId, isChecked, isChecked, isChecked);
-                Toasty.info(this, isChecked ? "Mode Profil Privé activé (Données masquées par ********) 🔒" : "Profil Public activé", Toasty.LENGTH_SHORT).show();
+        if (switchBiometricLogin != null) {
+            switchBiometricLogin.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (isChecked && !td.teladoum.baobab.helpers.BiometricHelper.canAuthenticate(this)) {
+                    Toasty.warning(this, getString(R.string.param_biometric_not_configured), Toast.LENGTH_LONG).show();
+                    switchBiometricLogin.setChecked(false);
+                    return;
+                }
+                SharedPreferences sessionPrefs = getSharedPreferences("BaobabSession", MODE_PRIVATE);
+                sessionPrefs.edit().putBoolean("biometric_login_enabled", isChecked).apply();
+                Toasty.info(this, isChecked ? getString(R.string.param_biometric_enabled) : getString(R.string.param_biometric_disabled), Toast.LENGTH_SHORT).show();
             });
         }
 
-        btnChangeEmailParam.setOnClickListener(v -> showChangeEmailDialog());
-        if (btnVerifyEmailParam != null) {
-            btnVerifyEmailParam.setOnClickListener(v -> {
-                com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
-                if (fbUser != null) {
-                    if (fbUser.isEmailVerified()) {
-                        Toasty.success(this, "Votre e-mail (" + fbUser.getEmail() + ") est vérifié ✔️", Toasty.LENGTH_SHORT).show();
-                    } else {
-                        fbUser.sendEmailVerification();
-                        Toasty.info(this, "E-mail de vérification envoyé à " + fbUser.getEmail() + " ✉️", Toasty.LENGTH_LONG).show();
-                    }
+        if (btnChangeEmailParam != null) {
+            btnChangeEmailParam.setOnClickListener(v -> {
+                String sessionEmail = sessionManager.getEmail();
+                boolean isPhoneUser = sessionEmail != null && (sessionEmail.startsWith("phone_") || sessionEmail.contains("@baobabtd.app"));
+                if (isPhoneUser) {
+                    showChangePhoneDialog();
                 } else {
-                    Toasty.warning(this, "Aucun utilisateur Firebase connecté", Toasty.LENGTH_SHORT).show();
+                    showChangeEmailDialog();
                 }
             });
         }
-        if (btnBlockedUsersParam != null) {
-            btnBlockedUsersParam.setOnClickListener(v -> showBlockedUsersDialog());
+
+        if (btnVerifyEmailParam != null) {
+            btnVerifyEmailParam.setOnClickListener(v -> {
+                String sessionEmail = sessionManager.getEmail();
+                boolean isPhoneUser = sessionEmail != null && (sessionEmail.startsWith("phone_") || sessionEmail.contains("@baobabtd.app"));
+                User currentUserObj = userRepository.getUserById(currentUserId);
+                boolean isPhoneVerified = currentUserObj != null && currentUserObj.isPhoneVerified();
+                com.google.firebase.auth.FirebaseUser fbUser = com.google.firebase.auth.FirebaseAuth.getInstance().getCurrentUser();
+
+                if (isPhoneUser) {
+                    if (!isPhoneVerified) {
+                        String phoneToVerify = currentUserObj != null && currentUserObj.getPhone() != null ? currentUserObj.getPhone() : "";
+                        showPhoneVerificationDialog(phoneToVerify);
+                    } else {
+                        Toasty.success(this, getString(R.string.param_phone_already_verified), Toast.LENGTH_SHORT).show();
+                    }
+                } else {
+                    if (fbUser != null) {
+                        if (fbUser.isEmailVerified()) {
+                            Toasty.success(this, getString(R.string.param_email_already_verified_format, fbUser.getEmail()), Toast.LENGTH_SHORT).show();
+                        } else {
+                            fbUser.sendEmailVerification();
+                            Toasty.info(this, getString(R.string.param_email_verification_sent_format, fbUser.getEmail()), Toast.LENGTH_LONG).show();
+                        }
+                    } else {
+                        Toasty.warning(this, getString(R.string.param_no_firebase_user), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
         }
-        btnChangePasswordParam.setOnClickListener(v -> showChangePasswordDialog());
-        Button btnRequestBlueBadge = findViewById(R.id.btnRequestBlueBadge);
-        if (btnRequestBlueBadge != null) {
-            User currentUser = userRepository.getUserById(currentUserId);
-            if (currentUser != null && currentUser.isVerified()) {
-                btnRequestBlueBadge.setVisibility(View.GONE);
-            } else {
-                btnRequestBlueBadge.setVisibility(View.VISIBLE);
-                btnRequestBlueBadge.setOnClickListener(v -> {
-                    String uName = currentUser != null ? currentUser.getName() : "Utilisateur";
-                    String uEmail = currentUser != null ? currentUser.getEmail() : "";
-                    showRequestBlueBadgeDialog(this, currentUserId, uName, uEmail);
-                });
-            }
+
+        if (btnChangePasswordParam != null) {
+            btnChangePasswordParam.setOnClickListener(v -> showChangePasswordDialog());
         }
 
         if (btnPrivacyPolicyParam != null) {
             btnPrivacyPolicyParam.setOnClickListener(v -> RegisterActivity.showPrivacyPolicyDialog(this));
         }
-        if (btnDeleteAccountParam != null) {
-            btnDeleteAccountParam.setOnClickListener(v -> showDeleteAccountConfirmationDialog());
-        }
+
         if (btnAdminPanel != null) {
-            btnAdminPanel.setOnClickListener(v -> startActivity(new Intent(ParametreActivity.this, AdminActivity.class)));
+            btnAdminPanel.setOnClickListener(v -> startActivity(new Intent(this, AdminActivity.class)));
+        }
+
+        if (btnBlockedUsersParam != null) {
+            btnBlockedUsersParam.setOnClickListener(v -> showBlockedUsersDialog());
+        }
+
+        Button btnRequestBlueBadge = findViewById(R.id.btnRequestBlueBadge);
+        TextView tvCertInProgress = findViewById(R.id.tvCertInProgress);
+        if (btnRequestBlueBadge != null && tvCertInProgress != null) {
+            User currentUser = userRepository.getUserById(currentUserId);
+            boolean isAdminOrSuperAdminOrFounder = currentUser != null && (currentUser.isAdmin() || currentUser.isSuperAdmin() || currentUser.isFondateur() || userRepository.isSuperAdmin(currentUserId));
+            if (isAdminOrSuperAdminOrFounder) {
+                btnRequestBlueBadge.setVisibility(View.GONE);
+                tvCertInProgress.setVisibility(View.GONE);
+            } else {
+                FirebaseDatabase.getInstance().getReference("certification_requests").child(String.valueOf(currentUserId))
+                        .addListenerForSingleValueEvent(new com.google.firebase.database.ValueEventListener() {
+                            @Override
+                            public void onDataChange(@NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                                if (snapshot.exists()) {
+                                    btnRequestBlueBadge.setVisibility(View.GONE);
+                                    tvCertInProgress.setVisibility(View.VISIBLE);
+                                } else {
+                                    btnRequestBlueBadge.setVisibility(View.VISIBLE);
+                                    tvCertInProgress.setVisibility(View.GONE);
+                                }
+                            }
+
+                            @Override
+                            public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) {}
+                        });
+
+                String uName = currentUser != null ? currentUser.getName() : getString(R.string.param_default_user);
+                String uEmail = currentUser != null ? currentUser.getEmail() : "";
+
+                btnRequestBlueBadge.setOnClickListener(v -> showRequestBlueBadgeDialog(currentUserId, uName, uEmail, btnRequestBlueBadge, tvCertInProgress));
+            }
         }
     }
 
-    private void savePrivacySettings() {
-        boolean isPrivate = switchPrivateProfile != null && switchPrivateProfile.isChecked();
-        userRepository.updateUserPrivacy(currentUserId, isPrivate, isPrivate, isPrivate);
-        Toasty.info(this, "Paramètres de confidentialité enregistrés", Toasty.LENGTH_SHORT).show();
-    }
+    private AlertDialog currentCertDialog;
+    private Uri certSelfieUri;
+    private Uri certRectoUri;
+    private Uri certVersoUri;
+    private Uri cameraImageUri;
 
-    public void showDeleteAccountConfirmationDialog() {
-        if (userRepository.isSuperAdmin(currentUserId)) {
-            java.util.List<User> allUsers = userRepository.getAllUsers();
-            java.util.List<User> candidates = new java.util.ArrayList<>();
-            for (User u : allUsers) {
-                if (u.getId() != currentUserId) {
-                    candidates.add(u);
+    private final ActivityResultLauncher<Uri> certSelfieLauncher = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.TakePicture(),
+            success -> {
+                if (success && cameraImageUri != null) {
+                    certSelfieUri = cameraImageUri;
+                    Toasty.success(this, getString(R.string.param_kyc_selfie_captured), Toast.LENGTH_SHORT).show();
+                    if (currentCertDialog != null) {
+                        ImageView imgPreview = currentCertDialog.findViewById(R.id.imgCertSelfiePreview);
+                        if (imgPreview != null) {
+                            imgPreview.setVisibility(View.VISIBLE);
+                            com.bumptech.glide.Glide.with(this).load(certSelfieUri).into(imgPreview);
+                        }
+                        updateCertDialogSendButtonVisibility(currentCertDialog);
+                    }
                 }
             }
+    );
 
-            if (candidates.isEmpty()) {
-                new AlertDialog.Builder(this)
-                        .setTitle("Suppression impossible 🚫")
-                        .setMessage("En tant que Super Admin, vous ne pouvez pas supprimer votre compte tant qu'aucun autre utilisateur n'est inscrit dans l'application pour vous succéder.")
-                        .setPositiveButton("OK", null)
-                        .show();
-                return;
-            }
-
-            String[] candidateNames = new String[candidates.size()];
-            for (int i = 0; i < candidates.size(); i++) {
-                User c = candidates.get(i);
-                candidateNames[i] = (c.getName() != null ? c.getName() : c.getEmail()) + " (" + (c.isAdmin() ? "Admin" : "Membre") + ")";
-            }
-
-            new AlertDialog.Builder(this)
-                    .setTitle("👑 Nommer un successeur Super Admin")
-                    .setMessage("Avant de supprimer votre compte de Super Admin, vous devez désigner un successeur :")
-                    .setItems(candidateNames, (dialog, which) -> {
-                        User chosen = candidates.get(which);
-                        if (userRepository.isPrimarySuperAdmin(currentUserId)) {
-                            userRepository.transferPrimarySuperAdmin(chosen.getId());
-                            Toasty.success(ParametreActivity.this, chosen.getName() + " est désormais le nouveau 1er Super Admin 👑", Toasty.LENGTH_LONG).show();
-                        } else {
-                            userRepository.appointSuperAdmin(chosen.getId());
-                            Toasty.success(ParametreActivity.this, chosen.getName() + " est désormais Super Admin 👑", Toasty.LENGTH_LONG).show();
+    private final ActivityResultLauncher<CropImageContractOptions> certRectoLauncher = registerForActivityResult(
+            new CropImageContract(),
+            result -> {
+                if (result.isSuccessful() && result.getUriContent() != null) {
+                    certRectoUri = result.getUriContent();
+                    Toasty.success(this, getString(R.string.param_kyc_recto_attached), Toast.LENGTH_SHORT).show();
+                    if (currentCertDialog != null) {
+                        TextView tvStatus = currentCertDialog.findViewById(R.id.tvCertFilesStatus);
+                        if (tvStatus != null) {
+                            tvStatus.setText(getString(R.string.param_kyc_status_format, "✔️", certVersoUri != null ? "✔️" : "❌"));
                         }
-                        performDeleteAccount();
-                    })
-                    .setNegativeButton("Annuler", null)
-                    .show();
-            return;
-        }
+                        updateCertDialogSendButtonVisibility(currentCertDialog);
+                    }
+                }
+            }
+    );
 
-        new AlertDialog.Builder(this)
-                .setTitle("Supprimer le compte ⚠️")
-                .setMessage("Êtes-vous sûr de vouloir supprimer définitivement votre compte ? Cette action est irréversible.")
-                .setPositiveButton("Supprimer", (dialog, which) -> performDeleteAccount())
-                .setNegativeButton("Annuler", null)
-                .show();
-    }
+    private final ActivityResultLauncher<CropImageContractOptions> certVersoLauncher = registerForActivityResult(
+            new CropImageContract(),
+            result -> {
+                if (result.isSuccessful() && result.getUriContent() != null) {
+                    certVersoUri = result.getUriContent();
+                    Toasty.success(this, getString(R.string.param_kyc_verso_attached), Toast.LENGTH_SHORT).show();
+                    if (currentCertDialog != null) {
+                        TextView tvStatus = currentCertDialog.findViewById(R.id.tvCertFilesStatus);
+                        if (tvStatus != null) {
+                            tvStatus.setText(getString(R.string.param_kyc_status_format, certRectoUri != null ? "✔️" : "❌", "✔️"));
+                        }
+                        updateCertDialogSendButtonVisibility(currentCertDialog);
+                    }
+                }
+            }
+    );
 
-    public static void showRequestBlueBadgeDialog(Context context, int userId, String userName, String userEmail) {
-        if (context == null) return;
+    private final ActivityResultLauncher<Intent> directCertRectoGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = td.teladoum.baobab.utils.ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.cert_crop_recto);
+                        certRectoLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> directCertVersoGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = td.teladoum.baobab.utils.ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.cert_crop_verso);
+                        certVersoLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
+
+
+    private void showRequestBlueBadgeDialog(int userId, String userName, String userEmail, Button btnRequestBlueBadge, TextView tvCertInProgress) {
+        Context context = this;
+        certSelfieUri = null;
+        certRectoUri = null;
+        certVersoUri = null;
+
         View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_certification_request, null);
         EditText etCertFullName = dialogView.findViewById(R.id.etCertFullName);
         Spinner spinnerDocType = dialogView.findViewById(R.id.spinnerDocType);
@@ -331,140 +448,221 @@ public class ParametreActivity extends AppCompatActivity {
         Button btnCertSelfie = dialogView.findViewById(R.id.btnCertSelfie);
         ImageView imgCertSelfiePreview = dialogView.findViewById(R.id.imgCertSelfiePreview);
 
-        String[] docTypes = {
-            "Carte nationale d'identité",
-            "Passeport",
-            "Permis de conduire",
-            "Carte étudiante ou scolaire"
-        };
+        String[] docTypes = getResources().getStringArray(R.array.param_doc_types);
         android.widget.ArrayAdapter<String> adapter = new android.widget.ArrayAdapter<>(
             context,
             android.R.layout.simple_spinner_item,
             docTypes
         );
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        spinnerDocType.setAdapter(adapter);
+        if (spinnerDocType != null) spinnerDocType.setAdapter(adapter);
 
-        final boolean[] hasRecto = {false};
-        final boolean[] hasVerso = {false};
-        final boolean[] hasSelfie = {false};
+        if (btnCertRecto != null) {
+            btnCertRecto.setOnClickListener(v -> {
+                Intent intent = new Intent(Intent.ACTION_PICK);
+                intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+                directCertRectoGalleryLauncher.launch(intent);
+            });
+        }
 
-        btnCertRecto.setOnClickListener(v -> {
-            hasRecto[0] = true;
-            tvCertFilesStatus.setText("Fichiers sélectionnés : Recto (" + (hasRecto[0] ? 1 : 0) + "), Verso (" + (hasVerso[0] ? 1 : 0) + ")");
-            Toasty.success(context, "Photo Recto jointe avec succès !", Toast.LENGTH_SHORT).show();
-        });
+        if (btnCertVerso != null) {
+            btnCertVerso.setOnClickListener(v -> {
+                Intent intent = new Intent(Intent.ACTION_PICK);
+                intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+                directCertVersoGalleryLauncher.launch(intent);
+            });
+        }
 
-        btnCertVerso.setOnClickListener(v -> {
-            hasVerso[0] = true;
-            tvCertFilesStatus.setText("Fichiers sélectionnés : Recto (" + (hasRecto[0] ? 1 : 0) + "), Verso (" + (hasVerso[0] ? 1 : 0) + ")");
-            Toasty.success(context, "Photo Verso jointe avec succès !", Toast.LENGTH_SHORT).show();
-        });
+        if (btnCertSelfie != null) {
+            btnCertSelfie.setOnClickListener(v -> {
+                if (!td.teladoum.baobab.utils.CameraHelper.checkAndRequestCameraPermission(this)) {
+                    return;
+                }
+                try {
+                    java.io.File photoFile = java.io.File.createTempFile("kyc_selfie_", ".jpg", getCacheDir());
+                    cameraImageUri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photoFile);
+                    certSelfieLauncher.launch(cameraImageUri);
+                } catch (Exception e) {
+                    Toasty.error(this, getString(R.string.param_camera_access_error), Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
 
-        btnCertSelfie.setOnClickListener(v -> {
-            hasSelfie[0] = true;
-            imgCertSelfiePreview.setVisibility(View.VISIBLE);
-            imgCertSelfiePreview.setImageResource(android.R.drawable.ic_menu_camera);
-            Toasty.success(context, "Selfie en temps réel capturé !", Toast.LENGTH_SHORT).show();
-        });
-
-        new AlertDialog.Builder(context)
+        currentCertDialog = new AlertDialog.Builder(context)
+                .setTitle(getString(R.string.param_certification_dialog_title))
                 .setView(dialogView)
-                .setPositiveButton("Envoyer la demande", (dialog, which) -> {
-                    String fullName = etCertFullName.getText().toString().trim();
-                    String docType = spinnerDocType.getSelectedItem().toString();
-                    String docNumber = etCertDocNumber.getText().toString().trim();
+                .setPositiveButton(getString(R.string.param_send_request), (dialog, which) -> {
+                    String fullName = etCertFullName != null ? etCertFullName.getText().toString().trim() : "";
+                    String docType = spinnerDocType != null ? spinnerDocType.getSelectedItem().toString() : "CNI";
+                    String docNumber = etCertDocNumber != null ? etCertDocNumber.getText().toString().trim() : "";
 
-                    if (fullName.isEmpty()) {
-                        Toasty.error(context, "Veuillez entrer le nom et prénom sur le document", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    if (docNumber.isEmpty()) {
-                        Toasty.error(context, "Veuillez entrer le numéro du document", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    if (!hasRecto[0] || !hasVerso[0]) {
-                        Toasty.error(context, "Veuillez fournir les photos Recto et Verso du document", Toast.LENGTH_SHORT).show();
-                        return;
-                    }
-                    if (!hasSelfie[0]) {
-                        Toasty.error(context, "Veuillez prendre un selfie en temps réel", Toast.LENGTH_SHORT).show();
+                    if (fullName.isEmpty() || docNumber.isEmpty() || certRectoUri == null || certVersoUri == null || certSelfieUri == null) {
+                        Toasty.error(context, getString(R.string.param_fill_all_fields_and_photos), Toast.LENGTH_LONG).show();
                         return;
                     }
 
                     DatabaseReference reqRef = FirebaseDatabase.getInstance().getReference("certification_requests").child(String.valueOf(userId));
                     Map<String, Object> map = new HashMap<>();
                     map.put("userId", userId);
-                    map.put("userName", userName != null ? userName : "Utilisateur");
-                    map.put("userEmail", userEmail != null ? userEmail : "");
+                    map.put("userName", userName);
+                    map.put("userEmail", userEmail);
                     map.put("fullNameOnDoc", fullName);
                     map.put("docType", docType);
                     map.put("docNumber", docNumber);
-                    map.put("hasRecto", hasRecto[0]);
-                    map.put("hasVerso", hasVerso[0]);
-                    map.put("hasSelfie", hasSelfie[0]);
+                    map.put("rectoUri", certRectoUri.toString());
+                    map.put("versoUri", certVersoUri.toString());
+                    map.put("selfieUri", certSelfieUri.toString());
                     map.put("timestamp", System.currentTimeMillis());
-                    map.put("status", "PENDING");
 
-                    reqRef.setValue(map);
-                    Toasty.success(context, "Votre demande de certification bleue a été transmise aux modérateurs ! 🌟", Toast.LENGTH_LONG).show();
+                    reqRef.setValue(map).addOnCompleteListener(task -> {
+                        if (task.isSuccessful()) {
+                            Toasty.success(context, getString(R.string.param_certification_sent), Toast.LENGTH_LONG).show();
+                            if (btnRequestBlueBadge != null) btnRequestBlueBadge.setVisibility(View.GONE);
+                            if (tvCertInProgress != null) tvCertInProgress.setVisibility(View.VISIBLE);
+                        } else {
+                            Toasty.error(context, getString(R.string.param_certification_send_error), Toast.LENGTH_SHORT).show();
+                        }
+                    });
                 })
-                .setNegativeButton("Annuler", null)
-                .show();
+                .setNegativeButton(getString(R.string.param_cancel), null)
+                .create();
+
+        currentCertDialog.show();
+        updateCertDialogSendButtonVisibility(currentCertDialog);
     }
 
-    public void performDeleteAccount() {
-        boolean deleted = userRepository.deleteUser(currentUserId);
-        if (deleted) {
-            if (currentUserId != -1) {
-                NotificationRepository notificationRepo = new NotificationRepository(this);
-                notificationRepo.clearNotificationsForUser(currentUserId);
-            }
-            sessionManager.logout();
-            try {
-                new td.teladoum.baobab.repositories.AuthRepository(this).signOut();
-            } catch (Exception ignored) {}
-            try {
-                com.facebook.login.LoginManager.getInstance().logOut();
-            } catch (Exception ignored) {}
-            try {
-                com.google.android.gms.auth.api.signin.GoogleSignInOptions gso =
-                        new com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
-                                com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).build();
-                com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, gso).signOut();
-            } catch (Exception ignored) {}
-
-            Toasty.success(this, "Compte supprimé avec succès", Toasty.LENGTH_SHORT).show();
-            Intent intent = new Intent(ParametreActivity.this, LoginActivity.class);
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
-            startActivity(intent);
-            finish();
-        } else {
-            Toasty.error(this, "Impossible de supprimer le compte", Toasty.LENGTH_SHORT).show();
+    private void updateCertDialogSendButtonVisibility(AlertDialog dialog) {
+        if (dialog == null) return;
+        Button posBtn = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (posBtn != null) {
+            EditText etName = dialog.findViewById(R.id.etCertFullName);
+            EditText etDoc = dialog.findViewById(R.id.etCertDocNumber);
+            boolean hasName = etName != null && !etName.getText().toString().trim().isEmpty();
+            boolean hasDoc = etDoc != null && !etDoc.getText().toString().trim().isEmpty();
+            boolean valid = hasName && hasDoc && certRectoUri != null && certVersoUri != null && certSelfieUri != null;
+            posBtn.setEnabled(valid);
         }
     }
 
-    private void showChangeEmailDialog() {
-        EditText etNewEmail = new EditText(this);
-        etNewEmail.setHint("Nouvelle adresse e-mail");
-        etNewEmail.setText(sessionManager.getEmail());
+    @Override
+    public void onRequestPermissionsResult(int requestCode, @NonNull String[] permissions, @NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        td.teladoum.baobab.utils.CameraHelper.onRequestPermissionsResult(requestCode, permissions, grantResults, () -> {
+            try {
+                java.io.File photoFile = java.io.File.createTempFile("kyc_selfie_", ".jpg", getCacheDir());
+                cameraImageUri = androidx.core.content.FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", photoFile);
+                if (certSelfieLauncher != null) {
+                    certSelfieLauncher.launch(cameraImageUri);
+                }
+            } catch (Exception e) {
+                Toasty.error(this, getString(R.string.param_camera_access_error), Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    private void showChangePhoneDialog() {
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setPadding(32, 16, 32, 16);
+
+        final EditText etOldPhone = new EditText(this);
+        etOldPhone.setHint(getString(R.string.param_old_phone_hint));
+        etOldPhone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        User curUser = userRepository.getUserById(currentUserId);
+        if (curUser != null && curUser.getPhone() != null) {
+            etOldPhone.setText(curUser.getPhone());
+        }
+
+        final EditText etNewPhone = new EditText(this);
+        etNewPhone.setHint(getString(R.string.param_new_phone_hint));
+        etNewPhone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+
+        layout.addView(etOldPhone);
+        layout.addView(etNewPhone);
 
         new AlertDialog.Builder(this)
-                .setTitle("Modifier l'e-mail")
-                .setView(etNewEmail)
-                .setPositiveButton("Enregistrer", (dialog, which) -> {
+                .setTitle(getString(R.string.param_change_phone_title))
+                .setMessage(getString(R.string.param_change_phone_message))
+                .setView(layout)
+                .setPositiveButton(getString(R.string.param_validation), (dialog, which) -> {
+                    String oldPhone = etOldPhone.getText().toString().trim();
+                    String newPhone = etNewPhone.getText().toString().trim();
+
+                    if (oldPhone.isEmpty() || newPhone.isEmpty()) {
+                        Toasty.warning(this, getString(R.string.param_fill_all_fields), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    if (curUser != null && curUser.getPhone() != null && !oldPhone.equals(curUser.getPhone())) {
+                        Toasty.error(this, getString(R.string.param_old_phone_incorrect), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    if (newPhone.equals(oldPhone)) {
+                        Toasty.warning(this, getString(R.string.param_new_phone_identical), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    String newEmail = "phone_" + newPhone.replaceAll("[^0-9]", "") + "@baobabtd.app";
+                    curUser.setPhone(newPhone);
+                    curUser.setEmail(newEmail);
+                    curUser.setPhoneVerified(false);
+
+                    userRepository.updateUserProfile(currentUserId, curUser.getFirstName(), curUser.getLastName(), curUser.getDob(), curUser.getNeighborhood(), curUser.getCity(), curUser.getCountry(), curUser.getProfileImage(), curUser.getProfession(), curUser.getRelationshipStatus(), curUser.getGender(), newPhone, curUser.getBio());
+                    userRepository.updateUserEmail(currentUserId, newEmail);
+                    sessionManager.createSession(currentUserId, sessionManager.getName(), newEmail, sessionManager.getProfileImage());
+
+                    Toasty.success(this, getString(R.string.param_phone_updated_success), Toast.LENGTH_LONG).show();
+                    loadSettings();
+                })
+                .setNegativeButton(getString(R.string.param_cancel), null)
+                .show();
+    }
+
+    private void showChangeEmailDialog() {
+        android.widget.LinearLayout layout = new android.widget.LinearLayout(this);
+        layout.setOrientation(android.widget.LinearLayout.VERTICAL);
+        layout.setPadding(32, 16, 32, 16);
+
+        TextView tvOldEmail = new TextView(this);
+        tvOldEmail.setText(getString(R.string.label_old_email) + sessionManager.getEmail());
+        tvOldEmail.setTextColor(android.graphics.Color.GRAY);
+        tvOldEmail.setTextSize(13);
+        tvOldEmail.setPadding(0, 0, 0, 16);
+        layout.addView(tvOldEmail);
+
+        EditText etNewEmail = new EditText(this);
+        etNewEmail.setHint(getString(R.string.param_new_email_hint));
+        layout.addView(etNewEmail);
+
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.param_change_email_title))
+                .setMessage(getString(R.string.param_change_email_message))
+                .setView(layout)
+                .setPositiveButton(getString(R.string.param_validation), (dialog, which) -> {
                     String newEmail = etNewEmail.getText().toString().trim();
-                    if (!newEmail.isEmpty() && !newEmail.equalsIgnoreCase(sessionManager.getEmail())) {
-                        boolean success = userRepository.updateUserEmail(currentUserId, newEmail);
-                        if (success) {
-                            sessionManager.createSession(currentUserId, sessionManager.getName(), newEmail);
-                            Toasty.success(this, "E-mail mis à jour", Toasty.LENGTH_SHORT).show();
-                        } else {
-                            Toasty.error(this, "Cet e-mail est déjà utilisé", Toasty.LENGTH_SHORT).show();
-                        }
+                    String oldEmail = sessionManager.getEmail();
+
+                    if (newEmail.isEmpty()) {
+                        Toasty.warning(this, getString(R.string.toast_enter_new_email), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    if (newEmail.equalsIgnoreCase(oldEmail)) {
+                        Toasty.error(this, getString(R.string.toast_email_must_be_different), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    boolean success = userRepository.updateUserEmail(currentUserId, newEmail);
+                    if (success) {
+                        sessionManager.createSession(currentUserId, sessionManager.getName(), newEmail);
+                        Toasty.success(this, getString(R.string.param_email_updated_success), Toast.LENGTH_SHORT).show();
+                        loadSettings();
+                    } else {
+                        Toasty.error(this, getString(R.string.param_email_update_error), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(getString(R.string.param_cancel), null)
                 .show();
     }
 
@@ -473,139 +671,201 @@ public class ParametreActivity extends AppCompatActivity {
         layout.setOrientation(android.widget.LinearLayout.VERTICAL);
         layout.setPadding(32, 16, 32, 16);
 
-        EditText etCurrentPass = new EditText(this);
-        etCurrentPass.setHint("Mot de passe actuel");
-        etCurrentPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText etOldPass = new EditText(this);
+        etOldPass.setHint(getString(R.string.param_old_password_hint));
+        etOldPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
         EditText etNewPass = new EditText(this);
-        etNewPass.setHint("Nouveau mot de passe");
+        etNewPass.setHint(getString(R.string.param_new_password_hint));
         etNewPass.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
 
-        layout.addView(etCurrentPass);
+        layout.addView(etOldPass);
         layout.addView(etNewPass);
 
         new AlertDialog.Builder(this)
-                .setTitle("Modifier le mot de passe")
+                .setTitle(getString(R.string.param_change_password_title))
                 .setView(layout)
-                .setPositiveButton("Enregistrer", (dialog, which) -> {
-                    String curPass = etCurrentPass.getText().toString().trim();
-                    String newPass = etNewPass.getText().toString().trim();
-
-                    if (curPass.isEmpty() || newPass.isEmpty()) {
-                        Toasty.warning(this, "Champs incomplets", Toasty.LENGTH_SHORT).show();
+                .setPositiveButton(getString(R.string.param_validate), (dialog, which) -> {
+                    String oldP = etOldPass.getText().toString();
+                    String newP = etNewPass.getText().toString();
+                    if (oldP.isEmpty() || newP.isEmpty()) {
+                        Toasty.warning(this, getString(R.string.param_fill_all_fields), Toast.LENGTH_SHORT).show();
                         return;
                     }
-
-                    User user = userRepository.getUserById(currentUserId);
-                    String hashedCur = PasswordUtils.hashPassword(curPass);
-                    String unsaltedCur = PasswordUtils.hashPasswordUnsalted(curPass);
-
-                    boolean valid = (user != null && user.getPassword() != null &&
-                            (user.getPassword().equals(hashedCur) || user.getPassword().equals(unsaltedCur)));
-
-                    if (!valid) {
-                        Toasty.error(this, "Mot de passe actuel incorrect", Toasty.LENGTH_SHORT).show();
-                        return;
+                    User u = userRepository.getUserById(currentUserId);
+                    if (u != null) {
+                        String storedHash = u.getPassword();
+                        String oldHash = PasswordUtils.hashPassword(oldP);
+                        if (storedHash != null && (storedHash.equals(oldHash) || storedHash.equals(oldP))) {
+                            userRepository.updateUserPassword(currentUserId, PasswordUtils.hashPassword(newP));
+                            Toasty.success(this, getString(R.string.param_password_updated_success), Toast.LENGTH_SHORT).show();
+                        } else {
+                            Toasty.error(this, getString(R.string.param_old_password_incorrect), Toast.LENGTH_SHORT).show();
+                        }
                     }
-
-                    String hashedNew = PasswordUtils.hashPassword(newPass);
-                    userRepository.updateUserPassword(currentUserId, hashedNew);
-                    Toasty.success(this, "Mot de passe modifié", Toasty.LENGTH_SHORT).show();
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(getString(R.string.param_cancel), null)
                 .show();
     }
 
-    private void setupLanguageSelector() {
-        android.widget.TextView btnFr = findViewById(R.id.btnParamLangFrench);
-        android.widget.TextView btnEn = findViewById(R.id.btnParamLangEnglish);
-        android.widget.TextView btnAr = findViewById(R.id.btnParamLangArabic);
-        android.widget.TextView btnZh = findViewById(R.id.btnParamLangChinese);
+    private void showPhoneVerificationDialog(String phone) {
+        if (phone == null || phone.trim().isEmpty()) {
+            Toasty.warning(this, getString(R.string.param_no_phone_registered), Toast.LENGTH_SHORT).show();
+            return;
+        }
 
-        String currentLang = LocaleHelper.getPersistedLanguage(this, "fr");
-        if (btnFr != null) btnFr.setAlpha("fr".equalsIgnoreCase(currentLang) ? 1.0f : 0.4f);
-        if (btnEn != null) btnEn.setAlpha("en".equalsIgnoreCase(currentLang) ? 1.0f : 0.4f);
-        if (btnAr != null) btnAr.setAlpha("ar".equalsIgnoreCase(currentLang) ? 1.0f : 0.4f);
-        if (btnZh != null) btnZh.setAlpha("zh".equalsIgnoreCase(currentLang) ? 1.0f : 0.4f);
+        String formattedPhone = phone.trim();
+        if (!formattedPhone.startsWith("+")) {
+            formattedPhone = "+" + formattedPhone;
+        }
 
-        if (btnFr != null) {
-            btnFr.setOnClickListener(v -> changeAppLanguage("fr"));
-        }
-        if (btnEn != null) {
-            btnEn.setOnClickListener(v -> changeAppLanguage("en"));
-        }
-        if (btnAr != null) {
-            btnAr.setOnClickListener(v -> changeAppLanguage("ar"));
-        }
-        if (btnZh != null) {
-            btnZh.setOnClickListener(v -> changeAppLanguage("zh"));
-        }
+        android.app.Activity activity = this;
+        com.google.firebase.auth.FirebaseAuth mAuth = com.google.firebase.auth.FirebaseAuth.getInstance();
+
+        Toasty.info(activity, getString(R.string.param_sms_sending_format, formattedPhone), Toast.LENGTH_LONG).show();
+
+        com.google.firebase.auth.PhoneAuthProvider.OnVerificationStateChangedCallbacks mCallbacks = new com.google.firebase.auth.PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            @Override
+            public void onVerificationCompleted(@NonNull com.google.firebase.auth.PhoneAuthCredential credential) {
+                mAuth.signInWithCredential(credential).addOnCompleteListener(activity, task -> {
+                    if (task.isSuccessful()) {
+                        User curUser = userRepository.getUserById(currentUserId);
+                        if (curUser != null) {
+                            curUser.setPhoneVerified(true);
+                            userRepository.updateUserProfile(currentUserId, curUser.getFirstName(), curUser.getLastName(), curUser.getDob(), curUser.getNeighborhood(), curUser.getCity(), curUser.getCountry(), curUser.getProfileImage(), curUser.getProfession(), curUser.getRelationshipStatus(), curUser.getGender(), curUser.getPhone(), curUser.getBio());
+                        }
+                        Toasty.success(activity, getString(R.string.param_sms_phone_verified), Toast.LENGTH_SHORT).show();
+                        loadSettings();
+                    } else {
+                        Toasty.error(activity, getString(R.string.param_auto_verification_failed), Toast.LENGTH_SHORT).show();
+                    }
+                });
+            }
+
+            @Override
+            public void onVerificationFailed(@NonNull com.google.firebase.FirebaseException e) {
+                Toasty.error(activity, getString(R.string.param_sms_send_error_format, e.getLocalizedMessage()), Toast.LENGTH_LONG).show();
+            }
+
+            @Override
+            public void onCodeSent(@NonNull String verificationId,
+                                   @NonNull com.google.firebase.auth.PhoneAuthProvider.ForceResendingToken token) {
+                Toasty.success(activity, getString(R.string.param_sms_code_sent), Toast.LENGTH_SHORT).show();
+                showSmsOtpInputPromptForParam(activity, verificationId);
+            }
+        };
+
+        com.google.firebase.auth.PhoneAuthOptions options =
+                com.google.firebase.auth.PhoneAuthOptions.newBuilder(mAuth)
+                        .setPhoneNumber(formattedPhone)
+                        .setTimeout(60L, java.util.concurrent.TimeUnit.SECONDS)
+                        .setActivity(activity)
+                        .setCallbacks(mCallbacks)
+                        .build();
+        com.google.firebase.auth.PhoneAuthProvider.verifyPhoneNumber(options);
+    }
+
+    private void showSmsOtpInputPromptForParam(android.app.Activity activity, String verificationId) {
+        final EditText etOtp = new EditText(activity);
+        etOtp.setHint(getString(R.string.param_otp_hint));
+        etOtp.setInputType(android.text.InputType.TYPE_CLASS_NUMBER);
+
+        new AlertDialog.Builder(activity)
+                .setTitle(getString(R.string.param_otp_dialog_title))
+                .setMessage(getString(R.string.param_otp_dialog_message))
+                .setView(etOtp)
+                .setPositiveButton(getString(R.string.param_validate), (dialog, which) -> {
+                    String code = etOtp.getText().toString().trim();
+                    if (code.length() < 4) {
+                        Toasty.error(activity, getString(R.string.param_invalid_code), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    com.google.firebase.auth.PhoneAuthCredential credential =
+                            com.google.firebase.auth.PhoneAuthProvider.getCredential(verificationId, code);
+
+                    com.google.firebase.auth.FirebaseAuth.getInstance().signInWithCredential(credential)
+                            .addOnCompleteListener(activity, task -> {
+                                if (task.isSuccessful()) {
+                                    User curUser = userRepository.getUserById(currentUserId);
+                                    if (curUser != null) {
+                                        curUser.setPhoneVerified(true);
+                                        userRepository.updateUserProfile(currentUserId, curUser.getFirstName(), curUser.getLastName(), curUser.getDob(), curUser.getNeighborhood(), curUser.getCity(), curUser.getCountry(), curUser.getProfileImage(), curUser.getProfession(), curUser.getRelationshipStatus(), curUser.getGender(), curUser.getPhone(), curUser.getBio());
+                                    }
+                                    Toasty.success(activity, getString(R.string.param_phone_verified_success), Toast.LENGTH_SHORT).show();
+                                    loadSettings();
+                                } else {
+                                    Toasty.error(activity, getString(R.string.param_otp_incorrect_or_expired), Toast.LENGTH_LONG).show();
+                                }
+                            });
+                })
+                .setNegativeButton(getString(R.string.param_cancel), null)
+                .show();
     }
 
     private void showBlockedUsersDialog() {
-        java.util.List<Integer> blockedIds = userRepository.getBlockedUserIds(currentUserId);
+        List<Integer> blockedIds = userRepository.getBlockedUserIds(currentUserId);
         if (blockedIds == null || blockedIds.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Utilisateurs bloqués 🚫")
-                    .setMessage("Vous n'avez bloqué aucun utilisateur.")
-                    .setPositiveButton("OK", null)
-                    .show();
+            Toasty.info(this, getString(R.string.param_no_blocked_users), Toast.LENGTH_SHORT).show();
             return;
         }
 
-        java.util.List<User> blockedUsers = new java.util.ArrayList<>();
+        List<User> blockedUsers = new ArrayList<>();
         for (int id : blockedIds) {
             User u = userRepository.getUserById(id);
-            if (u != null) {
-                blockedUsers.add(u);
-            }
-        }
-
-        if (blockedUsers.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Utilisateurs bloqués 🚫")
-                    .setMessage("Aucun utilisateur bloqué trouvé.")
-                    .setPositiveButton("OK", null)
-                    .show();
-            return;
+            if (u != null) blockedUsers.add(u);
         }
 
         String[] names = new String[blockedUsers.size()];
         for (int i = 0; i < blockedUsers.size(); i++) {
-            User u = blockedUsers.get(i);
-            names[i] = (u.getName() != null ? u.getName() : u.getEmail());
+            names[i] = blockedUsers.get(i).getName() != null ? blockedUsers.get(i).getName() : getString(R.string.param_default_user);
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Utilisateurs bloqués (" + blockedUsers.size() + ") 🚫")
+                .setTitle(getString(R.string.param_blocked_users_title))
                 .setItems(names, (dialog, which) -> {
                     User target = blockedUsers.get(which);
-                    new AlertDialog.Builder(ParametreActivity.this)
-                            .setTitle("Débloquer " + target.getName() + " ?")
-                            .setMessage("Voulez-vous débloquer cet utilisateur ?")
-                            .setPositiveButton("Débloquer", (d, w) -> {
+                    new AlertDialog.Builder(this)
+                            .setTitle(getString(R.string.param_unblock_user_title_format, target.getName()))
+                            .setPositiveButton(getString(R.string.param_unblock), (d, w) -> {
                                 userRepository.unblockUser(currentUserId, target.getId());
-                                Toasty.success(ParametreActivity.this, target.getName() + " a été débloqué(e)", Toasty.LENGTH_SHORT).show();
+                                Toasty.success(this, getString(R.string.param_user_unblocked_format, target.getName()), Toast.LENGTH_SHORT).show();
                             })
-                            .setNegativeButton("Annuler", null)
+                            .setNegativeButton(getString(R.string.param_cancel), null)
                             .show();
                 })
-                .setPositiveButton("Fermer", null)
+                .setNegativeButton(getString(R.string.param_close), null)
                 .show();
     }
 
-    private void changeAppLanguage(String langCode) {
-        String current = LocaleHelper.getPersistedLanguage(this, "fr");
-        if (!current.equalsIgnoreCase(langCode)) {
-            LocaleHelper.setLocale(this, langCode);
-            recreate();
-        }
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.parametre_menu, menu);
+        return true;
     }
 
     @Override
-    public boolean onSupportNavigateUp() {
-        finish();
-        return true;
+    public boolean onOptionsItemSelected(@NonNull MenuItem item) {
+        if (item.getItemId() == R.id.action_delete_account) {
+            showDeleteAccountConfirmationDialog();
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
+    }
+
+    private void showDeleteAccountConfirmationDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.param_delete_account_title))
+                .setMessage(getString(R.string.param_delete_account_message) + "\n\n⚠️ " + getString(R.string.param_delete_account_grace_period_warning))
+                .setPositiveButton(getString(R.string.param_delete), (dialog, which) -> {
+                    userRepository.scheduleAccountDeletion(currentUserId);
+                    sessionManager.logout();
+                    Intent intent = new Intent(this, LoginActivity.class);
+                    intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(intent);
+                    finish();
+                })
+                .setNegativeButton(getString(R.string.param_cancel), null)
+                .show();
     }
 }
-

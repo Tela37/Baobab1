@@ -51,25 +51,17 @@ public class CreateGroupActivity extends AppCompatActivity {
     private final Set<Integer> selectedFriendIds = new HashSet<>();
     private FriendSelectAdapter adapter;
 
+    /**
+     * Point d'entrée de l'activité de création de groupe : initialisation des vues
+     * et récupération de la liste des amis.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_create_group);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -96,18 +88,27 @@ public class CreateGroupActivity extends AppCompatActivity {
         btnConfirmCreateGroup.setOnClickListener(v -> createGroup());
     }
 
+    /**
+     * Initialise et lie les vues graphiques (champ du nom du groupe, liste des amis sélectionnables, bouton de confirmation).
+     */
     private void initViews() {
         etGroupName = findViewById(R.id.etGroupName);
         rvFriendsToSelect = findViewById(R.id.rvFriendsToSelect);
         btnConfirmCreateGroup = findViewById(R.id.btnConfirmCreateGroup);
     }
 
+    /**
+     * Configure le RecyclerView pour afficher la liste des amis sélectionnables pour le groupe.
+     */
     private void setupRecyclerView() {
         rvFriendsToSelect.setLayoutManager(new LinearLayoutManager(this));
         adapter = new FriendSelectAdapter(friendsList, selectedFriendIds);
         rvFriendsToSelect.setAdapter(adapter);
     }
 
+    /**
+     * Charge la liste des amis de l'utilisateur pour permettre la sélection des membres du groupe.
+     */
     private void loadFriendsOnly() {
         List<User> friends = friendRepository.getFriendsList(currentUserId, "");
         friendsList.clear();
@@ -120,6 +121,9 @@ public class CreateGroupActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Valide le nom du groupe et les membres sélectionnés, puis crée le groupe.
+     */
     private void createGroup() {
         String groupName = etGroupName.getText().toString().trim();
         if (groupName.isEmpty()) {

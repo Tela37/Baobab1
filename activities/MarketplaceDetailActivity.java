@@ -8,6 +8,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -21,8 +22,11 @@ import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
 
 /**
- * Vue détaillée d'une annonce Marketplace (Acheter, Vendre, Services, Location, Emploi).
- * Propose des actions directes : Appeler le vendeur, WhatsApp et Chat In-App.
+ * 📚 [GUIDE PÉDAGOGIQUE - MarketplaceDetailActivity]
+ * Affiche les détails complets d'une annonce Marketplace et gère l'interaction avec le vendeur :
+ * - Affichage de la photo principale et de la galerie de miniatures (si plusieurs photos).
+ * - Appel téléphonique direct, WhatsApp, et Chat In-App.
+ * - Notation et signalement d'annonces.
  */
 public class MarketplaceDetailActivity extends AppCompatActivity {
 
@@ -30,25 +34,18 @@ public class MarketplaceDetailActivity extends AppCompatActivity {
     private int sellerId;
     private String sellerName;
 
+    /**
+     * Point d'entrée de la vue détaillée d'une annonce Marketplace : affichage des informations,
+     * photos et actions de contact (Appel, WhatsApp, Chat).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_marketplace_detail);
 
         // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -93,34 +90,52 @@ public class MarketplaceDetailActivity extends AppCompatActivity {
         TextView tvViews = findViewById(R.id.tvDetailViews);
         TextView tvDescription = findViewById(R.id.tvDetailDescription);
 
-        if (tvTitle != null) tvTitle.setText(title != null ? title : "Sans titre");
-        if (tvCategoryBadge != null) tvCategoryBadge.setText(category != null ? category : "ACHAT");
-        if (tvCityBadge != null) tvCityBadge.setText(city != null ? city : "N'Djamena");
+        if (tvTitle != null) tvTitle.setText(title != null ? title : getString(R.string.marketplace_default_title));
+        if (tvCategoryBadge != null) tvCategoryBadge.setText(category != null ? category : getString(R.string.marketplace_default_category));
+        if (tvCityBadge != null) tvCityBadge.setText(city != null ? city : getString(R.string.marketplace_default_city));
         if (tvPrice != null) {
             if (price <= 0) {
-                tvPrice.setText("Sur devis / Gratuit");
+                tvPrice.setText(R.string.price_on_quote_free);
             } else {
                 long priceLong = (long) price;
                 tvPrice.setText(String.format(java.util.Locale.FRANCE, "%,d FCFA", priceLong).replace(',', ' '));
             }
         }
-        if (tvSeller != null) tvSeller.setText("👤 Vendeur / Contact : " + (sellerName != null ? sellerName : "Inconnu"));
-        if (tvViews != null) tvViews.setText("👁️ " + (initialViews + 1) + " vues");
-        if (tvDescription != null) tvDescription.setText(description != null && !description.trim().isEmpty() ? description : "Aucune description fournie.");
+        if (tvSeller != null) tvSeller.setText(getString(R.string.seller_contact_format, sellerName != null ? sellerName : getString(R.string.marketplace_default_seller)));
+        if (tvViews != null) tvViews.setText(getString(R.string.views_count_format, initialViews + 1));
+        if (tvDescription != null) tvDescription.setText(description != null && !description.trim().isEmpty() ? description : getString(R.string.marketplace_no_description));
 
         if (imgPhoto != null) {
+            java.util.List<String> imageList = new java.util.ArrayList<>();
             if (imagePath != null && !imagePath.trim().isEmpty()) {
-                String path = imagePath.trim();
-                Object loadSource = path;
-                if (path.startsWith("/")) {
-                    loadSource = new java.io.File(path);
+                td.teladoum.baobab.models.MarketplaceItem tempItem = new td.teladoum.baobab.models.MarketplaceItem();
+                tempItem.setImagePath(imagePath);
+                imageList = tempItem.getImageList();
+            }
+
+            android.widget.HorizontalScrollView scrollThumbnails = findViewById(R.id.scrollDetailThumbnails);
+            android.widget.LinearLayout layoutThumbnails = findViewById(R.id.layoutDetailThumbnails);
+
+            if (!imageList.isEmpty()) {
+                loadPhotoIntoView(this, imageList.get(0), imgPhoto);
+                if (imageList.size() > 1 && scrollThumbnails != null && layoutThumbnails != null) {
+                    scrollThumbnails.setVisibility(View.VISIBLE);
+                    layoutThumbnails.removeAllViews();
+                    for (String path : imageList) {
+                        ImageView thumb = new ImageView(this);
+                        int sizePx = (int) (70 * getResources().getDisplayMetrics().density);
+                        int marginPx = (int) (6 * getResources().getDisplayMetrics().density);
+                        android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(sizePx, sizePx);
+                        lp.setMarginEnd(marginPx);
+                        thumb.setLayoutParams(lp);
+                        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        loadPhotoIntoView(this, path, thumb);
+                        thumb.setOnClickListener(v -> loadPhotoIntoView(this, path, imgPhoto));
+                        layoutThumbnails.addView(thumb);
+                    }
+                } else if (scrollThumbnails != null) {
+                    scrollThumbnails.setVisibility(View.GONE);
                 }
-                Glide.with(this)
-                        .load(loadSource)
-                        .placeholder(R.drawable.ic_launcher_background)
-                        .error(R.drawable.ic_launcher_background)
-                        .centerCrop()
-                        .into(imgPhoto);
             } else {
                 imgPhoto.setImageResource(R.drawable.ic_launcher_background);
             }
@@ -147,14 +162,14 @@ public class MarketplaceDetailActivity extends AppCompatActivity {
                 btnDelete.setVisibility(View.VISIBLE);
                 btnDelete.setOnClickListener(v -> {
                     new androidx.appcompat.app.AlertDialog.Builder(this)
-                            .setTitle("Supprimer l'annonce")
-                            .setMessage("Voulez-vous vraiment supprimer cette annonce ? Cette action est irréversible.")
-                            .setPositiveButton("Supprimer", (d, w) -> {
+                            .setTitle(R.string.dialog_title_delete_listing)
+                            .setMessage(R.string.dialog_msg_delete_listing)
+                            .setPositiveButton(R.string.delete, (d, w) -> {
                                 repository.deleteItem(itemId);
-                                Toasty.success(this, "Annonce supprimée avec succès", Toasty.LENGTH_SHORT).show();
+                                Toasty.success(this, getString(R.string.marketplace_toast_item_deleted), Toast.LENGTH_SHORT).show();
                                 finish();
                             })
-                            .setNegativeButton("Annuler", null)
+                            .setNegativeButton(R.string.cancel, null)
                             .show();
                 });
             } else {
@@ -163,51 +178,138 @@ public class MarketplaceDetailActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Lance l'appel téléphonique direct vers le numéro du vendeur.
+     */
+    /**
+     * Lance un appel téléphonique direct au vendeur de l'annonce.
+     */
     private void callSeller() {
         if (sellerPhone == null || sellerPhone.trim().isEmpty()) {
-            Toasty.warning(this, "Aucun numéro de téléphone disponible", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.marketplace_toast_no_phone), Toasty.LENGTH_SHORT).show();
             return;
         }
         try {
             Intent intent = new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + sellerPhone.replaceAll("[^0-9+]", "")));
             startActivity(intent);
         } catch (Exception e) {
-            Toasty.error(this, "Impossible de passer l'appel", Toasty.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.marketplace_toast_call_error), Toasty.LENGTH_SHORT).show();
         }
     }
 
+    /**
+     * Ouvre l'application WhatsApp avec un message pré-rempli pour contacter le vendeur.
+     */
+    /**
+     * Ouvre WhatsApp pour contacter directement le vendeur de l'annonce.
+     */
     private void openWhatsapp() {
         if (sellerPhone == null || sellerPhone.trim().isEmpty()) {
-            Toasty.warning(this, "Aucun numéro WhatsApp disponible", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.marketplace_toast_no_whatsapp), Toasty.LENGTH_SHORT).show();
             return;
         }
         try {
             String digits = sellerPhone.replaceAll("[^0-9]", "");
-            String msg = "Bonjour " + (sellerName != null ? sellerName : "") + ", je vous contacte depuis la Marketplace BaobabTD.";
+            String msg = getString(R.string.marketplace_whatsapp_message_format, sellerName != null ? sellerName : "");
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=" + digits + "&text=" + Uri.encode(msg)));
             startActivity(intent);
         } catch (Exception e) {
-            Toasty.error(this, "Impossible d'ouvrir WhatsApp", Toasty.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.marketplace_toast_whatsapp_error), Toasty.LENGTH_SHORT).show();
         }
     }
 
+    /**
+     * Ouvre l'écran de discussion interne (In-App Chat) avec le vendeur.
+     */
+    /**
+     * Ouvre une discussion in-app avec le vendeur de l'annonce.
+     */
     private void openInAppChat() {
         if (sellerId <= 0) {
-            Toasty.warning(this, "Vendeur introuvable pour le chat in-app", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.marketplace_toast_seller_not_found), Toasty.LENGTH_SHORT).show();
             return;
         }
         Intent intent = new Intent(this, ChatActivity.class);
         intent.putExtra("receiver_id", sellerId);
-        intent.putExtra("receiver_name", sellerName != null ? sellerName : "Vendeur");
+        intent.putExtra("receiver_name", sellerName != null ? sellerName : getString(R.string.marketplace_default_seller));
         startActivity(intent);
     }
 
     @Override
+    public boolean onCreateOptionsMenu(android.view.Menu menu) {
+        getMenuInflater().inflate(R.menu.menu_marketplace_detail, menu);
+        return true;
+    }
+
+    @Override
     public boolean onOptionsItemSelected(@NonNull MenuItem item) {
-        if (item.getItemId() == android.R.color.background_dark || item.getItemId() == android.R.id.home) {
+        if (item.getItemId() == android.R.id.home) {
             finish();
+            return true;
+        } else if (item.getItemId() == R.id.action_rate_seller) {
+            showRateSellerDialog();
+            return true;
+        } else if (item.getItemId() == R.id.action_report_item) {
+            showReportDialog();
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    /**
+     * Affiche une boîte de dialogue permettant à l'acheteur de noter le vendeur (de 1 à 5 étoiles).
+     */
+    /**
+     * Affiche la boîte de dialogue pour noter le vendeur.
+     */
+    private void showRateSellerDialog() {
+        String[] ratings = new String[]{"⭐⭐⭐⭐⭐ (5/5 - Excellent)", "⭐⭐⭐⭐ (4/5 - Très bien)", "⭐⭐⭐ (3/5 - Bien)", "⭐⭐ (2/5 - Moyen)", "⭐ (1/5 - Décevant)"};
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_title_rate_seller)
+                .setItems(ratings, (dialog, which) -> {
+                    Toasty.success(this, R.string.toast_rated, Toast.LENGTH_SHORT).show();
+                })
+                .show();
+    }
+
+    /**
+     * Affiche une boîte de dialogue pour signaler une annonce inappropriée.
+     */
+    /**
+     * Permet de signaler une annonce ou une publication suspecte.
+     */
+    private void showReportDialog() {
+        new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_title_report_item)
+                .setMessage(R.string.dialog_msg_report_publication)
+                .setPositiveButton(R.string.yes, (dialog, which) -> {
+                    Toasty.success(this, R.string.toast_reported, Toast.LENGTH_SHORT).show();
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * Charge une image dans une ImageView à l'aide de Glide (gère les fichiers locaux et les URLs distantes).
+     */
+    /**
+     * Charge une image (depuis le stockage local ou URL) dans un ImageView avec Glide.
+     */
+    private void loadPhotoIntoView(android.content.Context context, String path, ImageView imageView) {
+        if (path != null && !path.trim().isEmpty()) {
+            String trimmed = path.trim();
+            Object loadSource = trimmed;
+            if (trimmed.startsWith("/")) {
+                loadSource = new java.io.File(trimmed);
+            }
+            com.bumptech.glide.Glide.with(context)
+                    .load(loadSource)
+                    .placeholder(R.drawable.ic_launcher_background)
+                    .error(R.drawable.ic_launcher_background)
+                    .centerCrop()
+                    .into(imageView);
+        } else {
+            imageView.setImageResource(R.drawable.ic_launcher_background);
+        }
     }
 }

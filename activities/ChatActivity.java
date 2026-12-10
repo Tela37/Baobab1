@@ -1,6 +1,9 @@
 package td.teladoum.baobab.activities;
 
 import android.Manifest;
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -11,21 +14,20 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
-import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
-import td.teladoum.baobab.helpers.DialogUtils;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.view.WindowCompat;
@@ -44,6 +46,7 @@ import com.google.firebase.database.ValueEventListener;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -52,7 +55,7 @@ import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.adapters.ChatAdapter;
 import td.teladoum.baobab.firebase.FirebaseHelper;
-import td.teladoum.baobab.helpers.AdMobManager;
+import td.teladoum.baobab.helpers.DialogUtils;
 import td.teladoum.baobab.helpers.GeminiHelper;
 import td.teladoum.baobab.models.Message;
 import td.teladoum.baobab.models.User;
@@ -79,6 +82,11 @@ public class ChatActivity extends AppCompatActivity {
 
     private RecyclerView rvMessages;
 
+    private View layoutPinnedMessage;
+    private TextView tvPinnedMessageText;
+    private ImageButton ibUnpinMessage;
+    private Message pinnedMessage;
+
     private EditText etMessage;
     private ImageButton ibAttachImage;
     private ImageButton btnSend;
@@ -103,7 +111,8 @@ public class ChatActivity extends AppCompatActivity {
     private String receiverProfileImage;
 
     private AlertDialog activeImageDialog;
-    private boolean isFinishingAdShown = false;
+    private long callStartTime = 0;
+    
     private com.google.firebase.firestore.ListenerRegistration firestoreListener;
 
     private final ActivityResultLauncher<CropImageContractOptions> imagePickerLauncher =
@@ -114,7 +123,19 @@ public class ChatActivity extends AppCompatActivity {
                         sendImageMessage(uri);
                     }
                 } else if (result.getError() != null) {
-                   // Toasty.error(this, "Auccune image selectionnée", Toasty.LENGTH_SHORT).show();
+                    // Toasty.error(this, "Auccune image selectionnée", Toasty.LENGTH_SHORT).show();
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.chat_crop_image_title);
+                        imagePickerLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
                 }
             });
 
@@ -135,7 +156,7 @@ public class ChatActivity extends AppCompatActivity {
                     if (!uris.isEmpty()) {
                         int count = Math.min(uris.size(), 10);
                         if (uris.size() > 10) {
-                            Toasty.info(this, "Seules les 10 premières photos ont été envoyées", Toast.LENGTH_SHORT).show();
+                            Toasty.info(this, getString(R.string.chat_max_photos_warning), Toast.LENGTH_SHORT).show();
                         }
                         String captionText = etMessage.getText().toString().trim();
                         Integer replyId = replyingToMessage != null ? replyingToMessage.getId() : null;
@@ -163,9 +184,9 @@ public class ChatActivity extends AppCompatActivity {
                             cancelQuoteReply();
                             hideKeyboard();
                             loadMessages();
-                            Toasty.success(this, "Photos envoyées avec succès", Toast.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.chat_photos_sent_success), Toast.LENGTH_SHORT).show();
                         } else {
-                            Toasty.warning(this, "Erreur lors de l'envoi des photos", Toast.LENGTH_SHORT).show();
+                            Toasty.warning(this, getString(R.string.chat_photos_send_error), Toast.LENGTH_SHORT).show();
                         }
                     }
                 }
@@ -178,130 +199,32 @@ public class ChatActivity extends AppCompatActivity {
                     if (savedPath != null) {
                         sendVideoMessage(savedPath);
                     } else {
-                        Toasty.error(this, "Erreur lors de l'enregistrement de la vidéo", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.chat_video_save_error), Toasty.LENGTH_SHORT).show();
                     }
                 }
             });
 
     private void launchImageCropper() {
-        CropImageOptions options = new CropImageOptions();
-        options.imageSourceIncludeGallery = true;
-        options.imageSourceIncludeCamera = true;
-        options.guidelines = CropImageView.Guidelines.ON;
-        options.activityTitle = "Recadrer l'image";
-        options.cropMenuCropButtonTitle = "Valider";
-        options.activityMenuIconColor = android.graphics.Color.WHITE;
-        options.toolbarColor = android.graphics.Color.parseColor("#2196F3");
-        options.toolbarTitleColor = android.graphics.Color.WHITE;
-        options.toolbarBackButtonColor = android.graphics.Color.WHITE;
-        options.toolbarTintColor = android.graphics.Color.WHITE;
-        imagePickerLauncher.launch(new CropImageContractOptions(null, options));
-    }
-
-    private final ActivityResultLauncher<String> pdfPickerLauncher =
-            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.GetContent(), pdfUri -> {
-                if (pdfUri != null) {
-                    sendPdfMessage(pdfUri);
-                }
-            });
-
-    private void sendPdfMessage(Uri pdfUri) {
-        try {
-            String fileName = "document.pdf";
-            android.database.Cursor cursor = getContentResolver().query(pdfUri, null, null, null, null);
-            if (cursor != null && cursor.moveToFirst()) {
-                int nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
-                if (nameIndex != -1) {
-                    fileName = cursor.getString(nameIndex);
-                }
-                cursor.close();
-            }
-
-            java.io.File dir = new java.io.File(getFilesDir(), "pdf_files");
-            if (!dir.exists()) dir.mkdirs();
-            java.io.File destFile = new java.io.File(dir, "pdf_" + System.currentTimeMillis() + "_" + fileName);
-
-            try (java.io.InputStream in = getContentResolver().openInputStream(pdfUri);
-                 java.io.OutputStream out = new java.io.FileOutputStream(destFile)) {
-                byte[] buffer = new byte[1024];
-                int read;
-                while ((read = in.read(buffer)) != -1) {
-                    out.write(buffer, 0, read);
-                }
-            }
-
-            String pdfPath = destFile.getAbsolutePath();
-            Integer replyId = replyingToMessage != null ? replyingToMessage.getId() : null;
-            String replyText = replyingToMessage != null ? getFormattedReplyText(replyingToMessage) : null;
-            String messageText = "[📄 Fichier PDF] " + fileName + "\n" + pdfPath;
-
-            boolean sent = messageRepository.sendMessage(conversationId, sessionManager.getUserId(), messageText, null, replyId, replyText);
-            if (sent) {
-                cancelQuoteReply();
-                loadMessages();
-                Toasty.success(this, "Fichier PDF envoyé", Toast.LENGTH_SHORT).show();
-            }
-        } catch (Exception e) {
-            e.printStackTrace();
-            Toasty.error(this, "Erreur envoi PDF", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
-    private void shareGpsLocation() {
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED &&
-                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, 104);
-            return;
-        }
-
-        android.location.LocationManager locationManager = (android.location.LocationManager) getSystemService(Context.LOCATION_SERVICE);
-        if (locationManager != null) {
-            android.location.Location location = locationManager.getLastKnownLocation(android.location.LocationManager.GPS_PROVIDER);
-            if (location == null) {
-                location = locationManager.getLastKnownLocation(android.location.LocationManager.NETWORK_PROVIDER);
-            }
-
-            if (location != null) {
-                double lat = location.getLatitude();
-                double lng = location.getLongitude();
-                String mapsUrl = "https://maps.google.com/?q=" + lat + "," + lng;
-                String messageText = "[📍 Ma position GPS]\n" + mapsUrl;
-
-                Integer replyId = replyingToMessage != null ? replyingToMessage.getId() : null;
-                String replyText = replyingToMessage != null ? getFormattedReplyText(replyingToMessage) : null;
-
-                boolean sent = messageRepository.sendMessage(conversationId, sessionManager.getUserId(), messageText, null, replyId, replyText);
-                if (sent) {
-                    cancelQuoteReply();
-                    loadMessages();
-                    Toasty.success(this, "Position GPS partagée 📍", Toast.LENGTH_SHORT).show();
-                }
-            } else {
-                Toasty.warning(this, "Position GPS introuvable. Activez le GPS.", Toast.LENGTH_SHORT).show();
-            }
-        }
+        Intent intent = new Intent(Intent.ACTION_PICK);
+        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+        directGalleryLauncher.launch(intent);
     }
 
     private void showMediaSelectionOptions() {
-        String[] options = {"Une photo", "Plusieurs photos", "Une vidéo", "Un fichier PDF 📄", "Position GPS 📍"};
+        String[] options = {getString(R.string.chat_media_option_photo), getString(R.string.chat_media_option_multiple_photos), getString(R.string.chat_media_option_video)};
         new AlertDialog.Builder(this)
-                .setTitle("Partager / Envoyer")
+                .setTitle(getString(R.string.send))
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
                         launchImageCropper();
                     } else if (which == 1) {
-                        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                        intent.setType("image/*");
+                        Intent intent = new Intent(Intent.ACTION_PICK);
+                        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
                         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
-                        multipleImagePickerLauncher.launch(Intent.createChooser(intent, "Sélectionner des photos"));
+                        intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                        multipleImagePickerLauncher.launch(intent);
                     } else if (which == 2) {
                         videoPickerLauncher.launch("video/*");
-                    } else if (which == 3) {
-                        pdfPickerLauncher.launch("application/pdf");
-                    } else if (which == 4) {
-                        shareGpsLocation();
                     }
                 })
                 .show();
@@ -335,28 +258,18 @@ public class ChatActivity extends AppCompatActivity {
         videoView.start();
     }
 
+    /**
+     * Point d'entrée de l'activité de chat : initialisation de la conversation,
+     * lecture des données de l'intent, configuration de la barre d'outils et des écouteurs.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
-        getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        //  getWindow().setFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE, android.view.WindowManager.LayoutParams.FLAG_SECURE);
         setContentView(R.layout.activity_chat);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -378,30 +291,38 @@ public class ChatActivity extends AppCompatActivity {
         setupRecyclerView();
         setupCharacterCounter();
         readIntentData();
+        setupZegoCalls();
 
         messageList = new ArrayList<>();
 
         adapter = new ChatAdapter(
                 messageList,
                 sessionManager.getUserId(),
+                message -> showChatReactionPopup(message),
                 message -> showMessageOptionsDialog(message),
-                message -> {
-                    String newReaction = "❤️".equals(message.getReaction()) ? null : "❤️";
-                    message.setReaction(newReaction);
-                    messageRepository.setMessageReaction(message.getId(), sessionManager.getUserId(), newReaction);
-                    if (adapter != null) {
-                        adapter.notifyDataSetChanged();
-                    }
-                    loadMessages();
-                },
                 imagePath -> showImagePreviewDialog(imagePath),
                 videoPath -> showVideoPreviewDialog(videoPath),
                 audioPath -> playAudioMessage(audioPath)
         );
 
+        adapter.setOnCallbackClickListener(msg -> {
+            com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton ibAudioCall = findViewById(R.id.ibAudioCall);
+            com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton ibVideoCall = findViewById(R.id.ibVideoCall);
+            if (msg.isVideoCall()) {
+                if (ibVideoCall != null) ibVideoCall.performClick();
+            } else {
+                if (ibAudioCall != null) ibAudioCall.performClick();
+            }
+        });
+
         rvMessages.setAdapter(adapter);
-        if (adapter != null && receiverProfileImage != null) {
-            adapter.setReceiverProfileImage(receiverProfileImage);
+        if (adapter != null) {
+            if (receiverProfileImage != null) {
+                adapter.setReceiverProfileImage(receiverProfileImage);
+            }
+            if (receiverName != null) {
+                adapter.setReceiverName(receiverName);
+            }
         }
 
         chatViewModel = new androidx.lifecycle.ViewModelProvider(this).get(td.teladoum.baobab.viewmodels.ChatViewModel.class);
@@ -411,14 +332,20 @@ public class ChatActivity extends AppCompatActivity {
         loadMessages();
 
         btnSend.setOnClickListener(v -> sendMessage());
-        ibAttachImage.setOnClickListener(v -> showMediaSelectionOptions());
+        ibAttachImage.setOnClickListener(v -> launchImageCropper());
         if (ibCancelReply != null) {
             ibCancelReply.setOnClickListener(v -> cancelQuoteReply());
         }
     }
 
+
+
     private td.teladoum.baobab.viewmodels.ChatViewModel chatViewModel;
 
+    /**
+     * Observe les flux de données du chat (ViewModel) pour mettre à jour
+     * la liste des messages et l'interface utilisateur en temps réel.
+     */
     private void setupViewModelObservers() {
         if (chatViewModel == null) return;
 
@@ -427,6 +354,12 @@ public class ChatActivity extends AppCompatActivity {
             boolean wasAtBottom = isScrolledToBottom();
             if (adapter != null) {
                 adapter.updateMessages(newMessages);
+                if (!newMessages.isEmpty()) {
+                    Message lastMsg = newMessages.get(newMessages.size() - 1);
+                    if (lastMsg.getSenderId() != sessionManager.getUserId()) {
+                        adapter.setHideSeenAvatar(true);
+                    }
+                }
             }
             if (wasAtBottom) {
                 scrollToBottom();
@@ -434,8 +367,14 @@ public class ChatActivity extends AppCompatActivity {
         });
 
         chatViewModel.getIsOtherTypingLiveData().observe(this, isTyping -> {
+            boolean typing = Boolean.TRUE.equals(isTyping);
             if (tvTypingIndicator != null) {
-                tvTypingIndicator.setVisibility(Boolean.TRUE.equals(isTyping) ? View.VISIBLE : View.GONE);
+                tvTypingIndicator.setVisibility(typing ? View.VISIBLE : View.GONE);
+            }
+            if (typing) {
+                startTypingAnimation();
+            } else {
+                stopTypingAnimation();
             }
         });
 
@@ -446,6 +385,10 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Initialise et lie les vues graphiques de l'activité de chat
+     * (champs de message, boutons d'envoi, avatar, indicateurs, etc.).
+     */
     private void initViews() {
         toolbar = findViewById(R.id.toolbar);
         tvChatName = findViewById(R.id.tvChatName);
@@ -462,30 +405,12 @@ public class ChatActivity extends AppCompatActivity {
             imgChatAvatar.setOnClickListener(v -> openUserProfile());
         }
 
-        ImageButton ibAudioCall = findViewById(R.id.ibAudioCall);
-        ImageButton ibVideoCall = findViewById(R.id.ibVideoCall);
-
-        if (ibAudioCall != null) {
-            ibAudioCall.setOnClickListener(v -> {
-                Intent callIntent = new Intent(ChatActivity.this, CallActivity.class);
-                callIntent.putExtra("target_name", receiverName != null ? receiverName : "Correspondant");
-                callIntent.putExtra("is_video_call", false);
-                startActivity(callIntent);
-            });
-        }
-
-        if (ibVideoCall != null) {
-            ibVideoCall.setOnClickListener(v -> {
-                Intent callIntent = new Intent(ChatActivity.this, CallActivity.class);
-                callIntent.putExtra("target_name", receiverName != null ? receiverName : "Correspondant");
-                callIntent.putExtra("is_video_call", true);
-                startActivity(callIntent);
-            });
-        }
-
         rvMessages = findViewById(R.id.rvMessages);
 
         etMessage = findViewById(R.id.etMessage);
+        if (etMessage != null) {
+            etMessage.addTextChangedListener(new td.teladoum.baobab.utils.CapitalizeTextWatcher(etMessage));
+        }
         ibAttachImage = findViewById(R.id.ibAttachImage);
         ibRecordAudio = findViewById(R.id.ibRecordAudio);
         btnSend = findViewById(R.id.btnSend);
@@ -495,29 +420,42 @@ public class ChatActivity extends AppCompatActivity {
         ibCancelReply = findViewById(R.id.ibCancelReply);
 
         if (ibRecordAudio != null) {
-            ibRecordAudio.setOnClickListener(v -> {
-                if (!isRecording) {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 102);
-                    } else {
-                        startRecordingAudio();
-                    }
-                } else {
-                    stopAndSendAudioMessage();
+            ibRecordAudio.setOnTouchListener((v, event) -> {
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        if (!isRecording) {
+                            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 102);
+                            } else {
+                                startRecordingAudio();
+                                startPulsingAnimation();
+                            }
+                        }
+                        v.performClick();
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (isRecording) {
+                            stopAndSendAudioMessage();
+                            stopPulsingAnimation();
+                        }
+                        return true;
                 }
+                return false;
             });
         }
     }
 
     private void openUserProfile() {
         if (receiverId != -1) {
-            Intent intent = new Intent(ChatActivity.this, User2ProfileActivity.class);
+            Intent intent = new Intent(ChatActivity.this, UserProfileActivity.class);
             intent.putExtra("user_id", receiverId);
             intent.putExtra("user_name", receiverName);
             intent.putExtra("user_profile_image", receiverProfileImage);
             startActivity(intent);
         } else {
-            Toasty.info(this, "Profil utilisateur non disponible", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.chat_user_profile_unavailable), Toasty.LENGTH_SHORT).show();
         }
     }
 
@@ -525,7 +463,39 @@ public class ChatActivity extends AppCompatActivity {
     private android.media.MediaRecorder mediaRecorder;
     private String currentAudioRecordingPath;
     private boolean isRecording = false;
+    private android.animation.AnimatorSet pulsingAnimatorSet;
 
+    private void startPulsingAnimation() {
+        if (ibRecordAudio == null) return;
+        android.animation.ObjectAnimator scaleX = android.animation.ObjectAnimator.ofFloat(ibRecordAudio, "scaleX", 1f, 1.3f, 1f);
+        scaleX.setDuration(700);
+        scaleX.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        scaleX.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+
+        android.animation.ObjectAnimator scaleY = android.animation.ObjectAnimator.ofFloat(ibRecordAudio, "scaleY", 1f, 1.3f, 1f);
+        scaleY.setDuration(700);
+        scaleY.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        scaleY.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+
+        pulsingAnimatorSet = new android.animation.AnimatorSet();
+        pulsingAnimatorSet.playTogether(scaleX, scaleY);
+        pulsingAnimatorSet.start();
+    }
+
+    private void stopPulsingAnimation() {
+        if (pulsingAnimatorSet != null) {
+            pulsingAnimatorSet.cancel();
+            pulsingAnimatorSet = null;
+        }
+        if (ibRecordAudio != null) {
+            ibRecordAudio.setScaleX(1f);
+            ibRecordAudio.setScaleY(1f);
+        }
+    }
+
+    /**
+     * Démarre l'enregistrement d'un message vocal audio.
+     */
     private void startRecordingAudio() {
         try {
             java.io.File dir = new java.io.File(getFilesDir(), "voice_messages");
@@ -540,15 +510,19 @@ public class ChatActivity extends AppCompatActivity {
             mediaRecorder.prepare();
             mediaRecorder.start();
             isRecording = true;
-            if (ibRecordAudio != null) ibRecordAudio.setImageResource(android.R.drawable.ic_media_pause);
-            Toasty.info(this, "Enregistrement vocal... Appuyez de nouveau pour envoyer 🎙️", Toast.LENGTH_SHORT).show();
+            if (ibRecordAudio != null)
+                ibRecordAudio.setImageResource(android.R.drawable.ic_media_pause);
+            Toasty.info(this, getString(R.string.chat_voice_recording_hint), Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             e.printStackTrace();
-            Toasty.error(this, "Erreur démarrage micro", Toast.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.chat_mic_start_error), Toast.LENGTH_SHORT).show();
             isRecording = false;
         }
     }
 
+    /**
+     * Arrête l'enregistrement audio et envoie le message vocal dans le chat.
+     */
     private void stopAndSendAudioMessage() {
         if (!isRecording) return;
         try {
@@ -556,7 +530,8 @@ public class ChatActivity extends AppCompatActivity {
             mediaRecorder.release();
             mediaRecorder = null;
             isRecording = false;
-            if (ibRecordAudio != null) ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
+            if (ibRecordAudio != null)
+                ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
 
             if (currentAudioRecordingPath != null) {
                 Integer replyId = replyingToMessage != null ? replyingToMessage.getId() : null;
@@ -565,60 +540,109 @@ public class ChatActivity extends AppCompatActivity {
                 if (sent) {
                     cancelQuoteReply();
                     loadMessages();
-                    Toasty.success(this, "Message vocal envoyé", Toast.LENGTH_SHORT).show();
+                    Toasty.success(this, getString(R.string.chat_voice_sent_success), Toast.LENGTH_SHORT).show();
                 }
             }
         } catch (Exception e) {
             e.printStackTrace();
             isRecording = false;
-            if (ibRecordAudio != null) ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
-            Toasty.error(this, "Erreur enregistrement audio", Toast.LENGTH_SHORT).show();
+            if (ibRecordAudio != null)
+                ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
+            Toasty.error(this, getString(R.string.chat_audio_recording_error), Toast.LENGTH_SHORT).show();
         }
     }
 
+    private static android.media.MediaPlayer activePlayer;
+    private String currentlyPlayingPath;
+
+    private static void releaseActivePlayer() {
+        if (activePlayer != null) {
+            try {
+                if (activePlayer.isPlaying()) {
+                    activePlayer.stop();
+                }
+                activePlayer.release();
+            } catch (Exception ignored) {}
+            activePlayer = null;
+        }
+    }
+
+    /**
+     * Lit un message vocal audio reçu ou envoyé.
+     */
     private void playAudioMessage(String audioPath) {
         if (audioPath == null || audioPath.trim().isEmpty()) return;
         try {
+            if (activePlayer != null && currentlyPlayingPath != null && currentlyPlayingPath.equals(audioPath)) {
+                if (activePlayer.isPlaying()) {
+                    activePlayer.pause();
+                    Toasty.info(this, getString(R.string.chat_audio_paused), Toast.LENGTH_SHORT).show();
+                    return;
+                } else {
+                    activePlayer.start();
+                    Toasty.info(this, getString(R.string.chat_audio_resumed), Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+
+            releaseActivePlayer();
+
             android.media.MediaPlayer player = new android.media.MediaPlayer();
             player.setDataSource(audioPath);
             player.prepare();
             player.start();
-            Toasty.info(this, "Lecture audio 🔊", Toast.LENGTH_SHORT).show();
-            player.setOnCompletionListener(mp -> mp.release());
+            activePlayer = player;
+            currentlyPlayingPath = audioPath;
+            Toasty.info(this, getString(R.string.chat_audio_playing), Toast.LENGTH_SHORT).show();
+            player.setOnCompletionListener(mp -> {
+                mp.release();
+                if (activePlayer == mp) {
+                    activePlayer = null;
+                    currentlyPlayingPath = null;
+                }
+            });
         } catch (Exception e) {
             e.printStackTrace();
-            Toasty.error(this, "Lecture audio impossible", Toast.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.chat_audio_play_error), Toast.LENGTH_SHORT).show();
         }
     }
 
+    /**
+     * Lit les données transmises via l'Intent (ID du destinataire, nom, avatar).
+     */
     private void readIntentData() {
         conversationId = getIntent().getIntExtra("conversation_id", -1);
         receiverId = getIntent().getIntExtra("receiver_id", -1);
         receiverName = getIntent().getStringExtra("receiver_name");
         receiverProfileImage = getIntent().getStringExtra("receiver_profile_image");
 
-        if (conversationId == -1 && receiverId != -1) {
-            conversationId = conversationRepository.createConversationIfNotExists(sessionManager.getUserId(), receiverId);
-        } else if (receiverId == -1 && conversationId != -1) {
-            receiverId = conversationRepository.getOtherUserId(conversationId, sessionManager.getUserId());
+        int currentUserId = sessionManager.getUserId();
+        if (receiverId == currentUserId) {
+            receiverId = -1;
         }
 
-        if (receiverId != -1) {
+        if (conversationId == -1 && receiverId != -1) {
+            conversationId = conversationRepository.createConversationIfNotExists(currentUserId, receiverId);
+        } else if (receiverId == -1 && conversationId != -1) {
+            receiverId = conversationRepository.getOtherUserId(conversationId, currentUserId);
+        }
+
+        if (receiverId == currentUserId && conversationId != -1) {
+            receiverId = conversationRepository.getOtherUserId(conversationId, currentUserId);
+        }
+
+        if (receiverId != -1 && receiverId != currentUserId) {
             User user = userRepository.getUserById(receiverId);
             if (user != null) {
-                if (receiverName == null || receiverName.isEmpty()) {
-                    receiverName = user.getName();
-                }
-                if (receiverProfileImage == null || receiverProfileImage.isEmpty()) {
-                    receiverProfileImage = user.getProfileImage();
-                }
+                receiverName = user.getName();
+                receiverProfileImage = user.getProfileImage();
             }
         }
 
         if (receiverName != null && !receiverName.isEmpty()) {
             tvChatName.setText(receiverName);
         } else {
-            tvChatName.setText("Discussion");
+            tvChatName.setText(R.string.chat_title);
         }
 
         ImageUtils.loadProfileImage(this, receiverProfileImage, imgChatAvatar);
@@ -628,10 +652,64 @@ public class ChatActivity extends AppCompatActivity {
         if (conversationId != -1) {
             messageRepository.loadMessagesFromCloud(conversationId, () -> loadMessages());
         }
+        setupZegoCalls();
     }
 
-    private com.google.firebase.database.ValueEventListener receiverPresenceListener;
+    /**
+     * Configure les appels audio et vidéo via le SDK ZegoCloud.
+     */
+    private void setupZegoCalls() {
+        if (receiverId == -1) return;
+        try {
+            long appID = 384411590L;
+            String appSign = "340379f0d83fde2c97552b9fa9cc9f786d1620b53820af62badc99055fd71c67";
+            String currentUserIdStr = String.valueOf(sessionManager.getUserId());
+            String currentUserName = sessionManager.getName() != null && !sessionManager.getName().isEmpty() ? sessionManager.getName() : "User " + currentUserIdStr;
+            com.zegocloud.uikit.prebuilt.call.ZegoUIKitPrebuiltCallService.init(
+                    getApplication(), appID, appSign, currentUserIdStr, currentUserName,
+                    new com.zegocloud.uikit.prebuilt.call.invite.ZegoUIKitPrebuiltCallInvitationConfig()
+            );
+            if (com.zegocloud.uikit.ZegoUIKit.getLocalUser() != null) {
+                com.zegocloud.uikit.ZegoUIKit.getLocalUser().avatar = sessionManager.getProfileImage();
+            }
+        } catch (Exception ignored) {}
 
+        String callID = "call_" + Math.min(sessionManager.getUserId(), receiverId) + "_" + Math.max(sessionManager.getUserId(), receiverId);
+        com.zegocloud.uikit.service.defines.ZegoUIKitUser invitee = new com.zegocloud.uikit.service.defines.ZegoUIKitUser(
+                String.valueOf(receiverId),
+                receiverName != null ? receiverName : getString(R.string.chat_default_correspondent)
+        );
+        invitee.avatar = receiverProfileImage;
+        List<com.zegocloud.uikit.service.defines.ZegoUIKitUser> invitees = Collections.singletonList(invitee);
+
+        com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton ibAudioCall = findViewById(R.id.ibAudioCall);
+        com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton ibVideoCall = findViewById(R.id.ibVideoCall);
+
+        if (ibAudioCall != null) {
+            ibAudioCall.setIsVideoCall(false);
+            ibAudioCall.setResourceID("zego_uikit_call");
+            ibAudioCall.setInvitees(invitees);
+            ibAudioCall.setOnClickListener(v -> {
+                td.teladoum.baobab.repositories.CallLogRepository callLogRepo = new td.teladoum.baobab.repositories.CallLogRepository(this);
+                callLogRepo.logCall(sessionManager.getUserId(), receiverId, receiverName, receiverProfileImage, false);
+            });
+        }
+        if (ibVideoCall != null) {
+            ibVideoCall.setIsVideoCall(true);
+            ibVideoCall.setResourceID("zego_uikit_call");
+            ibVideoCall.setInvitees(invitees);
+            ibVideoCall.setOnClickListener(v -> {
+                td.teladoum.baobab.repositories.CallLogRepository callLogRepo = new td.teladoum.baobab.repositories.CallLogRepository(this);
+                callLogRepo.logCall(sessionManager.getUserId(), receiverId, receiverName, receiverProfileImage, true);
+            });
+        }
+    }
+
+    private ValueEventListener receiverPresenceListener;
+
+    /**
+     * Charge et écoute le statut de présence en ligne du destinataire.
+     */
     private void loadUserPresence() {
         if (receiverId == -1 && conversationId != -1) {
             receiverId = conversationRepository.getOtherUserId(conversationId, sessionManager.getUserId());
@@ -658,7 +736,7 @@ public class ChatActivity extends AppCompatActivity {
         if (isOnline) {
             if (viewOnlineIndicator != null) viewOnlineIndicator.setVisibility(View.VISIBLE);
             if (tvUserStatus != null) {
-                tvUserStatus.setText("En ligne");
+                tvUserStatus.setText(R.string.status_online);
                 tvUserStatus.setVisibility(View.VISIBLE);
             }
         } else {
@@ -674,8 +752,11 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private com.google.firebase.database.DatabaseReference typingRef;
-    private com.google.firebase.database.ValueEventListener typingListener;
+    private ValueEventListener typingListener;
 
+    /**
+     * Écoute l'indicateur de saisie "en train d'écrire..." de l'interlocuteur.
+     */
     private void listenToTypingStatus() {
         if (conversationId != -1 && receiverId != -1) {
             typingRef = FirebaseDatabase.getInstance().getReference("conversations")
@@ -686,8 +767,14 @@ public class ChatActivity extends AppCompatActivity {
                 @Override
                 public void onDataChange(@NonNull DataSnapshot snapshot) {
                     Boolean isOtherTyping = snapshot.getValue(Boolean.class);
+                    boolean typing = isOtherTyping != null && isOtherTyping;
                     if (tvTypingIndicator != null) {
-                        tvTypingIndicator.setVisibility((isOtherTyping != null && isOtherTyping) ? View.VISIBLE : View.GONE);
+                        tvTypingIndicator.setVisibility(typing ? View.VISIBLE : View.GONE);
+                    }
+                    if (typing) {
+                        startTypingAnimation();
+                    } else {
+                        stopTypingAnimation();
                     }
                 }
 
@@ -696,6 +783,68 @@ public class ChatActivity extends AppCompatActivity {
                 }
             };
             typingRef.addValueEventListener(typingListener);
+        }
+    }
+
+    private AnimatorSet typingAnimatorSet;
+
+    /**
+     * Démarre l'animation visuelle de l'indicateur de saisie.
+     */
+    private void startTypingAnimation() {
+        View layoutTyping = findViewById(R.id.layoutTypingIndicator);
+        if (layoutTyping != null) {
+            layoutTyping.setVisibility(View.VISIBLE);
+            ImageView imgTypingAvatar = findViewById(R.id.imgTypingAvatar);
+            if (imgTypingAvatar != null && receiverProfileImage != null) {
+                ImageUtils.loadProfileImage(this, receiverProfileImage, imgTypingAvatar);
+            }
+        }
+
+        View dot1 = findViewById(R.id.dot1);
+        View dot2 = findViewById(R.id.dot2);
+        View dot3 = findViewById(R.id.dot3);
+
+        if (dot1 == null || dot2 == null || dot3 == null) return;
+
+        if (typingAnimatorSet != null && typingAnimatorSet.isRunning()) {
+            return;
+        }
+
+        ObjectAnimator anim1 = ObjectAnimator.ofFloat(dot1, "translationY", 0f, -8f, 0f);
+        anim1.setDuration(600);
+        anim1.setRepeatCount(ValueAnimator.INFINITE);
+        anim1.setInterpolator(new AccelerateDecelerateInterpolator());
+
+        ObjectAnimator anim2 = ObjectAnimator.ofFloat(dot2, "translationY", 0f, -8f, 0f);
+        anim2.setDuration(600);
+        anim2.setStartDelay(150);
+        anim2.setRepeatCount(ValueAnimator.INFINITE);
+        anim2.setInterpolator(new AccelerateDecelerateInterpolator());
+
+        ObjectAnimator anim3 = ObjectAnimator.ofFloat(dot3, "translationY", 0f, -8f, 0f);
+        anim3.setDuration(600);
+        anim3.setStartDelay(300);
+        anim3.setRepeatCount(ValueAnimator.INFINITE);
+        anim3.setInterpolator(new AccelerateDecelerateInterpolator());
+
+        typingAnimatorSet = new AnimatorSet();
+        typingAnimatorSet.playTogether(anim1, anim2, anim3);
+        typingAnimatorSet.start();
+
+        if (rvMessages != null && messageList != null && !messageList.isEmpty()) {
+            rvMessages.smoothScrollToPosition(messageList.size() - 1);
+        }
+    }
+
+    private void stopTypingAnimation() {
+        View layoutTyping = findViewById(R.id.layoutTypingIndicator);
+        if (layoutTyping != null) {
+            layoutTyping.setVisibility(View.GONE);
+        }
+        if (typingAnimatorSet != null) {
+            typingAnimatorSet.cancel();
+            typingAnimatorSet = null;
         }
     }
 
@@ -717,16 +866,16 @@ public class ChatActivity extends AppCompatActivity {
             long diffDays = diffHours / 24;
 
             if (diffMinutes < 1) {
-                return "En ligne il y a un instant";
+                return getString(R.string.chat_presence_just_now);
             } else if (diffMinutes < 60) {
-                return "En ligne il y a " + diffMinutes + " min";
+                return getString(R.string.chat_presence_minutes_ago, diffMinutes);
             } else if (diffHours < 24) {
-                return "En ligne il y a " + diffHours + " h";
+                return getString(R.string.chat_presence_hours_ago, diffHours);
             } else if (diffDays < 7) {
-                return "En ligne il y a " + diffDays + " j";
+                return getString(R.string.chat_presence_days_ago, diffDays);
             } else {
                 SimpleDateFormat dateFmt = new SimpleDateFormat("dd/MM/yyyy", Locale.getDefault());
-                return "En ligne le " + dateFmt.format(date);
+                return getString(R.string.chat_presence_date, dateFmt.format(date));
             }
         } catch (Exception e) {
             return null;
@@ -743,6 +892,10 @@ public class ChatActivity extends AppCompatActivity {
 
     private boolean isLoadingOlderMessages = false;
 
+    /**
+     * Configure le RecyclerView principal pour l'affichage des messages
+     * de la conversation avec défilement automatique.
+     */
     private void setupRecyclerView() {
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(true);
@@ -765,6 +918,9 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Configure le compteur de caractères pour le message saisi.
+     */
     private void setupCharacterCounter() {
         etMessage.addTextChangedListener(new TextWatcher() {
             @Override
@@ -790,10 +946,13 @@ public class ChatActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Envoie un message texte simple dans la conversation active.
+     */
     private void sendMessage() {
         String text = etMessage.getText().toString().trim();
         if (text.isEmpty()) {
-            Toast.makeText(this, "Saisissez un message", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, getString(R.string.toast_enter_message), Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -812,7 +971,7 @@ public class ChatActivity extends AppCompatActivity {
         if (success) {
             td.teladoum.baobab.helpers.AnalyticsHelper.logChatUse(this, conversationId);
             if (!MessageRepository.isNetworkAvailable(this)) {
-                Toasty.warning(this, "⚠️ Mode Hors-Ligne : Message enregistré localement !", Toasty.LENGTH_SHORT).show();
+                Toasty.warning(this, "Mode Hors-Ligne : Message enregistré localement !", Toasty.LENGTH_SHORT).show();
             }
             if (conversationId != -1 && sessionManager != null) {
                 FirebaseDatabase.getInstance().getReference("conversations")
@@ -830,6 +989,9 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Envoie un message image dans la conversation.
+     */
     private void sendImageMessage(Uri imageUri) {
         String base64Image = ImageUtils.uriToBase64(this, imageUri);
         String savedPath = base64Image != null && !base64Image.trim().isEmpty() ? base64Image : ImageUtils.saveImageToInternalStorage(this, imageUri);
@@ -858,119 +1020,209 @@ public class ChatActivity extends AppCompatActivity {
             hideKeyboard();
             loadMessages();
         } else {
-            Toasty.warning(this, "Erreur lors de l'envoi de l'image", Toast.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.chat_image_send_error), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void updatePinnedMessageBanner(Message msg) {
+        pinnedMessage = msg;
+        if (layoutPinnedMessage == null) {
+            layoutPinnedMessage = findViewById(R.id.layoutPinnedMessage);
+            tvPinnedMessageText = findViewById(R.id.tvPinnedMessageText);
+            ibUnpinMessage = findViewById(R.id.ibUnpinMessage);
+            if (ibUnpinMessage != null) {
+                ibUnpinMessage.setOnClickListener(v -> {
+                    if (pinnedMessage != null) {
+                        pinnedMessage.setPinned(false);
+                    }
+                    pinnedMessage = null;
+                    if (layoutPinnedMessage != null) {
+                        layoutPinnedMessage.setVisibility(View.GONE);
+                    }
+                    Toasty.info(this, getString(R.string.chat_message_unpinned), Toast.LENGTH_SHORT).show();
+                });
+            }
+        }
+
+        if (layoutPinnedMessage != null) {
+            layoutPinnedMessage.setOnClickListener(v -> {
+                if (pinnedMessage != null) {
+                    int index = messageList.indexOf(pinnedMessage);
+                    if (index != -1) {
+                        rvMessages.smoothScrollToPosition(index);
+                        Toasty.info(this, getString(R.string.chat_jump_to_pinned), Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toasty.info(this, getString(R.string.chat_pinned_not_found), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            if (msg != null && msg.isPinned() && !msg.isDeleted()) {
+                layoutPinnedMessage.setVisibility(View.VISIBLE);
+                if (tvPinnedMessageText != null) {
+                    tvPinnedMessageText.setText(msg.getMessage() != null ? msg.getMessage() : getString(R.string.chat_media_attachment_placeholder));
+                }
+            } else {
+                layoutPinnedMessage.setVisibility(View.GONE);
+            }
         }
     }
 
     /**
-     * Boîte de dialogue sur appui long pour ajouter une réaction émoji ou citer/répondre à un message.
+     * Affiche les options d'interaction pour un message (répondre, épingler, supprimer, modifier, copier).
      */
     private void showMessageOptionsDialog(Message message) {
-        List<String> optionsList = new ArrayList<>();
-        optionsList.add("❤️ Réaction Coeur");
-        optionsList.add("😂 Réaction Rire");
-        optionsList.add("👍 Réaction Pouce");
-        optionsList.add("↩ Répondre au message (Citer)");
-        optionsList.add("🌐 Traduire le message (IA Gemini)");
-        optionsList.add("↗️ Transférer le message");
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_messenger_message_options, null);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(dialogView)
+                .create();
 
-        if (message.getSenderId() == sessionManager.getUserId()) {
-            if (TimeUtils.isWithinHours(message.getCreatedAt(), 1)) {
-                optionsList.add("✏️ Modifier le message");
-            }
-            optionsList.add("🗑️ Supprimer le message");
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         }
 
-        String[] options = optionsList.toArray(new String[0]);
+        // Réactions émojis (Style Messenger)
+        LinearLayout container = dialogView.findViewById(R.id.layoutReactionsContainer);
+        if (container != null) {
+            String[] emojis = new String[]{
+                "👍", "❤️", "🥰", "😄", "😮", "😢", "😡",
+                "👁️", "👍🏽", "☝🏽", "🐘", "🦣", "🦏", "🐓", "🐦", "🦅",
+                "🍏", "⚽", "📚", "🔐", "🌟", "🐅", "🦮", "🐪", "🐫",
+                "🐿️", "🦔", "🦌", "⭐"
+            };
+            for (String emoji : emojis) {
+                TextView tv = new TextView(this);
+                int size = (int) (40 * getResources().getDisplayMetrics().density);
+                tv.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setText(emoji);
+                tv.setTextSize(22f);
+                android.util.TypedValue outValue = new android.util.TypedValue();
+                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+                tv.setBackgroundResource(outValue.resourceId);
+                tv.setOnClickListener(v -> {
+                    applyChatReaction(message, emoji);
+                    dialog.dismiss();
+                });
+                container.addView(tv);
+            }
+        }
 
-        new AlertDialog.Builder(this)
-                .setTitle("Options du message")
-                .setItems(options, (dialog, which) -> {
-                    String selectedOption = options[which];
-                    if (selectedOption.contains("Réaction Coeur")) {
-                        message.setReaction("❤️");
-                        messageRepository.setMessageReaction(message.getId(), sessionManager.getUserId(), "❤️");
-                        if (adapter != null) adapter.notifyDataSetChanged();
-                        loadMessages();
-                    } else if (selectedOption.contains("Réaction Rire")) {
-                        message.setReaction("😂");
-                        messageRepository.setMessageReaction(message.getId(), sessionManager.getUserId(), "😂");
-                        if (adapter != null) adapter.notifyDataSetChanged();
-                        loadMessages();
-                    } else if (selectedOption.contains("Réaction Pouce")) {
-                        message.setReaction("👍");
-                        messageRepository.setMessageReaction(message.getId(), sessionManager.getUserId(), "👍");
-                        if (adapter != null) adapter.notifyDataSetChanged();
-                        loadMessages();
-                    } else if (selectedOption.contains("Répondre")) {
-                        setupQuoteReply(message);
-                    } else if (selectedOption.contains("Traduire")) {
-                        GeminiHelper.showTranslateDialog(this, message.getMessage());
-                    } else if (selectedOption.contains("Transférer")) {
-                        showForwardTargetDialog(message);
-                    } else if (selectedOption.contains("Modifier")) {
+        // Actions d'interaction (Répondre/Citer, Copier, Traduire, etc.)
+        dialogView.findViewById(R.id.actionReply).setOnClickListener(v -> {
+            setupQuoteReply(message);
+            dialog.dismiss();
+        });
+
+        dialogView.findViewById(R.id.actionCopy).setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            android.content.ClipData clip = android.content.ClipData.newPlainText(getString(R.string.chat_clipboard_message_label), message.getMessage());
+            if (clipboard != null) clipboard.setPrimaryClip(clip);
+            Toasty.success(this, getString(R.string.chat_message_copied), Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
+
+        dialogView.findViewById(R.id.actionTranslate).setOnClickListener(v -> {
+            GeminiHelper.showTranslateDialog(this, message.getMessage());
+            dialog.dismiss();
+        });
+
+        TextView actionPin = dialogView.findViewById(R.id.actionPin);
+        if (actionPin != null) {
+            actionPin.setText(message.isPinned() ? getString(R.string.chat_action_unpin_message) : getString(R.string.chat_action_pin_message));
+            actionPin.setOnClickListener(v -> {
+                boolean newPinned = !message.isPinned();
+                message.setPinned(newPinned);
+                updatePinnedMessageBanner(newPinned ? message : null);
+                Toasty.success(this, newPinned ? getString(R.string.chat_message_pinned) : getString(R.string.chat_message_unpinned), Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+            });
+        }
+
+        View layoutOwnerActions = dialogView.findViewById(R.id.layoutOwnerActions);
+        if (message.getSenderId() == sessionManager.getUserId()) {
+            if (layoutOwnerActions != null) layoutOwnerActions.setVisibility(View.VISIBLE);
+
+            View actionEdit = dialogView.findViewById(R.id.actionEdit);
+            if (actionEdit != null) {
+                if (TimeUtils.isWithinHours(message.getCreatedAt(), 1)) {
+                    actionEdit.setVisibility(View.VISIBLE);
+                    actionEdit.setOnClickListener(v -> {
                         showEditMessageDialog(message);
-                    } else if (selectedOption.contains("Supprimer")) {
-                        deleteMessageAction(message);
-                    }
-                })
-                .show();
+                        dialog.dismiss();
+                    });
+                } else {
+                    actionEdit.setVisibility(View.GONE);
+                }
+            }
+
+            View actionDelete = dialogView.findViewById(R.id.actionDelete);
+            if (actionDelete != null) {
+                actionDelete.setOnClickListener(v -> {
+                    deleteMessageAction(message);
+                    dialog.dismiss();
+                });
+            }
+        } else {
+            if (layoutOwnerActions != null) layoutOwnerActions.setVisibility(View.GONE);
+        }
+
+        dialog.show();
     }
 
-    private void showForwardTargetDialog(Message message) {
-        UserRepository uRepo = new UserRepository(this);
-        td.teladoum.baobab.repositories.GroupRepository gRepo = new td.teladoum.baobab.repositories.GroupRepository(this);
-        MessageRepository mRepo = new MessageRepository(this);
+    /**
+     * Affiche le popup de sélection des réactions émojis pour un message.
+     */
+    private void showChatReactionPopup(Message message) {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_reaction_picker, null);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(dialogView)
+                .create();
 
-        List<User> users = uRepo.getAllUsersExcept(sessionManager.getUserId());
-        List<td.teladoum.baobab.models.Group> groups = gRepo.getUserGroups(sessionManager.getUserId());
-
-        List<String> targetNames = new ArrayList<>();
-        List<Object> targets = new ArrayList<>();
-
-        for (User u : users) {
-            targetNames.add("👤 " + (u.getName() != null ? u.getName() : u.getEmail()));
-            targets.add(u);
-        }
-        for (td.teladoum.baobab.models.Group g : groups) {
-            targetNames.add("👥 [Groupe] " + g.getName());
-            targets.add(g);
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         }
 
-        if (targetNames.isEmpty()) {
-            Toasty.info(this, "Aucun destinataire disponible pour le transfert", Toasty.LENGTH_SHORT).show();
-            return;
+        LinearLayout container = dialogView.findViewById(R.id.layoutReactionsContainer);
+        if (container != null) {
+            String[] emojis = new String[]{ "👍", "❤️", "🥰", "😄", "😮", "😢", "😡" };
+            for (String emoji : emojis) {
+                TextView tv = new TextView(this);
+                int size = (int) (44 * getResources().getDisplayMetrics().density);
+                tv.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setText(emoji);
+                tv.setTextSize(24f);
+                android.util.TypedValue outValue = new android.util.TypedValue();
+                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+                tv.setBackgroundResource(outValue.resourceId);
+                tv.setOnClickListener(v -> {
+                    applyChatReaction(message, emoji);
+                    dialog.dismiss();
+                });
+                container.addView(tv);
+            }
         }
 
-        String[] namesArr = targetNames.toArray(new String[0]);
+        dialog.show();
+    }
 
-        new AlertDialog.Builder(this)
-                .setTitle("Transférer le message vers...")
-                .setItems(namesArr, (dialog, which) -> {
-                    Object target = targets.get(which);
-                    String forwardText = "---------- Message transféré ----------\n" + (message.getMessage() != null ? message.getMessage() : "");
-
-                    if (target instanceof User) {
-                        User destUser = (User) target;
-                        int destConvId = conversationRepository.createConversationIfNotExists(sessionManager.getUserId(), destUser.getId());
-                        mRepo.sendMessage(destConvId, sessionManager.getUserId(), forwardText, message.getImagePath());
-                        Toasty.success(ChatActivity.this, "Message transféré à " + destUser.getName() + " 🚀", Toasty.LENGTH_SHORT).show();
-                    } else if (target instanceof td.teladoum.baobab.models.Group) {
-                        td.teladoum.baobab.models.Group destGroup = (td.teladoum.baobab.models.Group) target;
-                        gRepo.sendGroupMessage(destGroup.getId(), sessionManager.getUserId(), forwardText, message.getImagePath());
-                        Toasty.success(ChatActivity.this, "Message partagé dans le groupe " + destGroup.getName() + " 🚀", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .show();
+    private void applyChatReaction(Message message, String emoji) {
+        String newReaction = emoji.equals(message.getReaction()) ? null : emoji;
+        message.setReaction(newReaction);
+        messageRepository.setMessageReaction(message.getId(), sessionManager.getUserId(), newReaction);
+        if (adapter != null) {
+            adapter.notifyDataSetChanged();
+        }
+        loadMessages();
     }
 
     private void deleteMessageAction(Message message) {
         boolean deleted = messageRepository.deleteMessage(message.getId());
         if (deleted) {
-            Toasty.success(ChatActivity.this, "Message supprimé", Toast.LENGTH_SHORT).show();
+            Toasty.success(ChatActivity.this, getString(R.string.chat_message_deleted), Toast.LENGTH_SHORT).show();
             loadMessages();
         } else {
-            Toasty.error(ChatActivity.this, "Impossible de supprimer : le délai d'une heure est dépassé", Toast.LENGTH_LONG).show();
+            Toasty.error(ChatActivity.this, getString(R.string.chat_delete_time_limit_exceeded), Toast.LENGTH_LONG).show();
         }
     }
 
@@ -980,30 +1232,42 @@ public class ChatActivity extends AppCompatActivity {
         input.setSelection(input.getText().length());
 
         new AlertDialog.Builder(this)
-                .setTitle("Modifier le message")
+                .setTitle(getString(R.string.chat_dialog_edit_title))
                 .setView(input)
-                .setPositiveButton("Enregistrer", (dialog, which) -> {
+                .setPositiveButton(getString(R.string.btn_save), (dialog, which) -> {
                     String newText = input.getText().toString().trim();
                     if (!newText.isEmpty()) {
                         boolean updated = messageRepository.updateMessage(message.getId(), newText);
                         if (updated) {
-                            Toasty.success(this, "Message modifié", Toast.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.chat_message_edited), Toast.LENGTH_SHORT).show();
                             loadMessages();
                         } else {
-                            Toasty.error(this, "Erreur lors de la modification", Toast.LENGTH_SHORT).show();
+                            Toasty.error(this, getString(R.string.chat_edit_error), Toast.LENGTH_SHORT).show();
                         }
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(getString(R.string.cancel), null)
                 .show();
     }
 
     private String getFormattedReplyText(Message message) {
         if (message == null) return null;
-        String author = (message.getSenderId() == sessionManager.getUserId()) ? "Vous" : (receiverName != null ? receiverName : "Interlocuteur");
-        String snippet = (message.getMessage() != null && !message.getMessage().isEmpty()) 
-                ? message.getMessage() 
-                : (message.getImagePath() != null ? "Photo 📷" : (message.getVideoPath() != null ? "Vidéo 🎥" : "Message"));
+        String author;
+        if (message.getSenderId() == sessionManager.getUserId()) {
+            author = getString(R.string.chat_author_you);
+        } else {
+            User sender = userRepository != null ? userRepository.getUserById(message.getSenderId()) : null;
+            if (sender != null && sender.getName() != null && !sender.getName().isEmpty()) {
+                author = sender.getName();
+            } else if (receiverName != null && !receiverName.isEmpty()) {
+                author = receiverName;
+            } else {
+                author = getString(R.string.chat_author_user);
+            }
+        }
+        String snippet = (message.getMessage() != null && !message.getMessage().isEmpty())
+                ? message.getMessage()
+                : (message.getImagePath() != null ? getString(R.string.chat_media_photo) : (message.getVideoPath() != null ? getString(R.string.chat_media_video) : getString(R.string.chat_clipboard_message_label)));
         return author + " : " + snippet;
     }
 
@@ -1011,7 +1275,7 @@ public class ChatActivity extends AppCompatActivity {
         replyingToMessage = message;
         if (layoutReplyBanner != null && tvReplyTextPreview != null) {
             layoutReplyBanner.setVisibility(View.VISIBLE);
-            tvReplyTextPreview.setText("Réponse à " + getFormattedReplyText(message));
+            tvReplyTextPreview.setText(getString(R.string.reply_to_format, getFormattedReplyText(message)));
         }
     }
 
@@ -1022,24 +1286,90 @@ public class ChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Affiche un aperçu plein écran d'une image avec options de téléchargement et partage.
+     */
     private void showImagePreviewDialog(String imagePath) {
         if (imagePath == null || imagePath.trim().isEmpty()) return;
 
+        List<String> imageList = new ArrayList<>();
+        int clickedIndex = 0;
+        if (messageList != null) {
+            for (Message msg : messageList) {
+                if (msg.getImagePath() != null && !msg.getImagePath().trim().isEmpty()) {
+                    imageList.add(msg.getImagePath());
+                    if (msg.getImagePath().equals(imagePath)) {
+                        clickedIndex = imageList.size() - 1;
+                    }
+                }
+            }
+        }
+        if (imageList.isEmpty()) {
+            imageList.add(imagePath);
+        }
+
+        showImagePreviewDialog(imageList, clickedIndex, imagePath);
+    }
+
+    private void showImagePreviewDialog(List<String> imageList, int initialIndex, String singleImagePath) {
         if (activeImageDialog != null) {
             DialogUtils.safeDismiss(activeImageDialog);
             activeImageDialog = null;
         }
 
         View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_image_preview, null);
+        androidx.viewpager2.widget.ViewPager2 viewPagerPreview = dialogView.findViewById(R.id.viewPagerPreview);
         ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
+        TextView tvPageIndicator = dialogView.findViewById(R.id.tvPageIndicator);
         ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
         ImageButton ibShare = dialogView.findViewById(R.id.ibSharePreview);
         ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);
+
+        if (ibClose != null) ibClose.bringToFront();
+        if (ibShare != null) ibShare.bringToFront();
+        if (ibDownload != null) ibDownload.bringToFront();
+
         if (ibDownload != null) {
-            ibDownload.setOnClickListener(v -> ImageUtils.downloadImageToGallery(this, imagePath));
+            ibDownload.setOnClickListener(v -> {
+                int currentItem = viewPagerPreview != null ? viewPagerPreview.getCurrentItem() : 0;
+                if (currentItem < imageList.size()) {
+                    ImageUtils.downloadImageToGallery(this, imageList.get(currentItem));
+                }
+            });
         }
 
-        ImageUtils.loadFullImage(this, imagePath, imgEnlarged);
+        if (imageList.size() > 1) {
+            if (viewPagerPreview != null) viewPagerPreview.setVisibility(View.VISIBLE);
+            if (imgEnlarged != null) imgEnlarged.setVisibility(View.GONE);
+
+            td.teladoum.baobab.adapters.ImagePreviewPagerAdapter adapter = new td.teladoum.baobab.adapters.ImagePreviewPagerAdapter(this, imageList);
+            if (viewPagerPreview != null) {
+                viewPagerPreview.setAdapter(adapter);
+                viewPagerPreview.setCurrentItem(initialIndex, false);
+            }
+            if (tvPageIndicator != null) {
+                tvPageIndicator.setVisibility(View.VISIBLE);
+                tvPageIndicator.setText((initialIndex + 1) + " / " + imageList.size());
+                if (viewPagerPreview != null) {
+                    viewPagerPreview.registerOnPageChangeCallback(new androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+                        @Override
+                        public void onPageSelected(int position) {
+                            super.onPageSelected(position);
+                            tvPageIndicator.setText((position + 1) + " / " + imageList.size());
+                        }
+                    });
+                }
+            }
+        } else {
+            if (viewPagerPreview != null) viewPagerPreview.setVisibility(View.GONE);
+            if (tvPageIndicator != null) tvPageIndicator.setVisibility(View.GONE);
+            if (imgEnlarged != null) {
+                imgEnlarged.setVisibility(View.VISIBLE);
+                String path = !imageList.isEmpty() ? imageList.get(0) : singleImagePath;
+                ImageUtils.loadFullImage(this, path, imgEnlarged);
+                ImageUtils.enablePinchToZoom(imgEnlarged);
+            }
+        }
 
         activeImageDialog = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
                 .setView(dialogView)
@@ -1049,9 +1379,12 @@ public class ChatActivity extends AppCompatActivity {
             ibClose.setOnClickListener(v -> DialogUtils.safeDismiss(activeImageDialog));
         }
         if (ibShare != null) {
-            ibShare.setOnClickListener(v -> showShareImageToFriendsDialog(imagePath));
+            ibShare.setOnClickListener(v -> {
+                int currentItem = viewPagerPreview != null ? viewPagerPreview.getCurrentItem() : 0;
+                String path = (currentItem < imageList.size()) ? imageList.get(currentItem) : singleImagePath;
+                showShareImageToFriendsDialog(path);
+            });
         }
-        dialogView.setOnClickListener(v -> DialogUtils.safeDismiss(activeImageDialog));
         activeImageDialog.setOnDismissListener(d -> activeImageDialog = null);
         activeImageDialog.show();
     }
@@ -1060,31 +1393,34 @@ public class ChatActivity extends AppCompatActivity {
         UserRepository userRepository = new UserRepository(this);
         List<User> users = userRepository.getAllUsersExcept(sessionManager.getUserId());
         if (users == null || users.isEmpty()) {
-            Toasty.info(this, "Aucun utilisateur à qui partager", Toast.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.chat_no_users_to_share), Toast.LENGTH_SHORT).show();
             return;
         }
 
         String[] userNames = new String[users.size()];
         for (int i = 0; i < users.size(); i++) {
-            userNames[i] = users.get(i).getName() != null ? users.get(i).getName() : "Utilisateur";
+            userNames[i] = users.get(i).getName() != null ? users.get(i).getName() : getString(R.string.chat_author_user);
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Partager l'image avec un utilisateur")
+                .setTitle(getString(R.string.chat_share_image_title))
                 .setItems(userNames, (dialog, which) -> {
                     User selectedUser = users.get(which);
                     int convId = conversationRepository.createConversationIfNotExists(sessionManager.getUserId(), selectedUser.getId());
                     boolean sent = messageRepository.sendMessage(convId, sessionManager.getUserId(), null, imagePath);
                     if (sent) {
-                        Toasty.success(this, "Image partagée avec " + selectedUser.getName(), Toast.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.chat_image_shared_with, selectedUser.getName()), Toast.LENGTH_SHORT).show();
                     } else {
-                        Toasty.error(this, "Erreur lors du partage", Toast.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.chat_share_error), Toast.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(getString(R.string.cancel), null)
                 .show();
     }
 
+    /**
+     * Charge et synchronise les messages de la conversation depuis la base de données.
+     */
     private void loadMessages() {
         if (sessionManager == null || messageRepository == null) return;
 
@@ -1137,10 +1473,10 @@ public class ChatActivity extends AppCompatActivity {
                 continue;
             }
             if (mOld.getId() != mNew.getId() ||
-                mOld.isRead() != mNew.isRead() ||
-                mOld.isDeleted() != mNew.isDeleted() ||
-                !safeEquals(mOld.getMessage(), mNew.getMessage()) ||
-                !safeEquals(mOld.getReaction(), mNew.getReaction())) {
+                    mOld.isRead() != mNew.isRead() ||
+                    mOld.isDeleted() != mNew.isDeleted() ||
+                    !safeEquals(mOld.getMessage(), mNew.getMessage()) ||
+                    !safeEquals(mOld.getReaction(), mNew.getReaction())) {
                 return false;
             }
         }
@@ -1183,10 +1519,10 @@ public class ChatActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         loadUserPresence();
+        if (adapter != null) {
+            adapter.setHideSeenAvatar(true);
+        }
         if (conversationId != -1) {
-            if (messageRepository != null && sessionManager != null) {
-                messageRepository.markMessagesAsRead(conversationId, sessionManager.getUserId());
-            }
             firestoreListener = FirebaseHelper.getInstance().listenToMessages(conversationId, (snapshot, error) -> {
                 if (snapshot != null && !snapshot.isEmpty()) {
                     loadMessages();
@@ -1198,6 +1534,7 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        releaseActivePlayer();
         if (firestoreListener != null) {
             firestoreListener.remove();
             firestoreListener = null;
@@ -1219,9 +1556,54 @@ public class ChatActivity extends AppCompatActivity {
 
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
-        menu.add(0, 3004, 0, "✨ Résumé IA (150 msgs)");
-        menu.add(0, 3001, 0, "🗑️ Supprimer la conversation");
+        menu.add(0, 3004, 0, getString(R.string.chat_menu_ai_summary));
+        menu.add(0, 3005, 0, getString(R.string.chat_menu_search_message));
+        menu.add(0, 3001, 0, getString(R.string.chat_menu_delete_conversation));
         return true;
+    }
+
+    /**
+     * Affiche la boîte de dialogue pour rechercher des messages dans la conversation.
+     */
+    private void showSearchMessageDialog() {
+        EditText input = new EditText(this);
+        input.setHint(getString(R.string.chat_search_hint));
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.chat_search_dialog_title))
+                .setView(input)
+                .setPositiveButton(getString(R.string.action_search), (dialog, which) -> {
+                    String query = input.getText().toString().trim().toLowerCase();
+                    if (query.isEmpty()) return;
+                    List<Message> matching = new ArrayList<>();
+                    for (int i = 0; i < messageList.size(); i++) {
+                        Message m = messageList.get(i);
+                        if (m.getMessage() != null && m.getMessage().toLowerCase().contains(query)) {
+                            matching.add(m);
+                        }
+                    }
+                    if (matching.isEmpty()) {
+                        Toasty.info(this, getString(R.string.chat_search_no_results, query), Toast.LENGTH_SHORT).show();
+                    } else {
+                        String[] titles = new String[matching.size()];
+                        for (int i = 0; i < matching.size(); i++) {
+                            Message m = matching.get(i);
+                            titles[i] = (m.getCreatedAt() != null ? m.getCreatedAt() : "") + " : " + m.getMessage();
+                        }
+                        new AlertDialog.Builder(this)
+                                .setTitle(getString(R.string.chat_search_results_title, matching.size()))
+                                .setItems(titles, (d, w) -> {
+                                    Message selected = matching.get(w);
+                                    int index = messageList.indexOf(selected);
+                                    if (index != -1) {
+                                        rvMessages.smoothScrollToPosition(index);
+                                    }
+                                })
+                                .setNegativeButton(getString(R.string.chat_dialog_close), null)
+                                .show();
+                    }
+                })
+                .setNegativeButton(getString(R.string.cancel), null)
+                .show();
     }
 
     @Override
@@ -1232,55 +1614,61 @@ public class ChatActivity extends AppCompatActivity {
         } else if (item.getItemId() == 3004) {
             summarizeChatWithAi();
             return true;
+        } else if (item.getItemId() == 3005) {
+            showSearchMessageDialog();
+            return true;
         } else if (item.getItemId() == 3001) {
             new AlertDialog.Builder(this)
-                    .setTitle("Supprimer la conversation 🗑️")
-                    .setMessage("Voulez-vous vraiment supprimer cette conversation ? Tous les messages seront effacés.")
-                    .setPositiveButton("Supprimer", (dialog, which) -> {
+                    .setTitle(getString(R.string.chat_delete_conversation_title))
+                    .setMessage(getString(R.string.chat_delete_conversation_message))
+                    .setPositiveButton(getString(R.string.delete), (dialog, which) -> {
                         boolean deleted = conversationRepository.deleteConversation(conversationId);
                         if (deleted) {
-                            Toasty.success(this, "Conversation supprimée", Toast.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.chat_conversation_deleted), Toast.LENGTH_SHORT).show();
                             finish();
                         } else {
-                            Toasty.error(this, "Erreur lors de la suppression", Toast.LENGTH_SHORT).show();
+                            Toasty.error(this, getString(R.string.chat_delete_conversation_error), Toast.LENGTH_SHORT).show();
                         }
                     })
-                    .setNegativeButton("Annuler", null)
+                    .setNegativeButton(getString(R.string.cancel), null)
                     .show();
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
+    /**
+     * Résume la conversation en cours à l'aide de l'assistant IA (Gemini).
+     */
     private void summarizeChatWithAi() {
         List<Message> msgs = messageRepository.getMessages(conversationId);
         if (msgs == null || msgs.isEmpty()) {
-            Toasty.info(this, "Aucun message à résumer dans cette discussion", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.chat_ai_no_messages), Toast.LENGTH_SHORT).show();
             return;
         }
 
         List<String> formattedMsgs = new ArrayList<>();
         for (Message m : msgs) {
             if (m.getMessage() != null && !m.getMessage().trim().isEmpty()) {
-                String sender = (m.getSenderId() == sessionManager.getUserId()) ? "Moi" : (receiverName != null ? receiverName : "Correspondant");
+                String sender = (m.getSenderId() == sessionManager.getUserId()) ? getString(R.string.chat_ai_me) : (receiverName != null ? receiverName : getString(R.string.chat_default_correspondent));
                 formattedMsgs.add(sender + ": " + m.getMessage());
             }
         }
 
-        Toasty.info(this, "Génération du résumé IA Gemini...", Toasty.LENGTH_SHORT).show();
+        Toasty.info(this, getString(R.string.chat_ai_generating_summary), Toast.LENGTH_SHORT).show();
         GeminiHelper.summarizeChatMessages(this, formattedMsgs, new GeminiHelper.AiCallback() {
             @Override
             public void onSuccess(String result) {
                 new AlertDialog.Builder(ChatActivity.this)
-                        .setTitle("✨ Résumé IA Gemini")
+                        .setTitle(getString(R.string.chat_ai_summary_title))
                         .setMessage(result)
-                        .setPositiveButton("OK", null)
+                        .setPositiveButton(getString(R.string.chat_dialog_ok), null)
                         .show();
             }
 
             @Override
             public void onError(String error) {
-                Toasty.error(ChatActivity.this, "Erreur IA : " + error, Toasty.LENGTH_SHORT).show();
+                Toasty.error(ChatActivity.this, getString(R.string.chat_ai_error, error), Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -1297,6 +1685,8 @@ public class ChatActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        releaseActivePlayer();
+        stopTypingAnimation();
         if (typingRef != null && typingListener != null) {
             typingRef.removeEventListener(typingListener);
         }
@@ -1318,7 +1708,7 @@ public class ChatActivity extends AppCompatActivity {
             if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
                 startRecordingAudio();
             } else {
-                Toasty.error(this, "Permission microphone refusée", Toast.LENGTH_SHORT).show();
+                Toasty.error(this, getString(R.string.chat_mic_permission_denied), Toast.LENGTH_SHORT).show();
             }
         }
     }

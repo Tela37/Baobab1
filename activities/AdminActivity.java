@@ -1,8 +1,9 @@
 package td.teladoum.baobab.activities;
 
+import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -10,17 +11,14 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
-import android.widget.ProgressBar;
-import android.widget.Spinner;
 import android.widget.TextView;
 import android.widget.Toast;
 
-import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
-import td.teladoum.baobab.helpers.DialogUtils;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -36,21 +34,19 @@ import java.util.Locale;
 
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.User;
 import td.teladoum.baobab.repositories.NotificationRepository;
 import td.teladoum.baobab.repositories.PostRepository;
 import td.teladoum.baobab.repositories.UserRepository;
 import td.teladoum.baobab.utils.ImageUtils;
 import td.teladoum.baobab.utils.SessionManager;
-import td.teladoum.baobab.utils.TimeUtils;
 
 /**
  * Panneau d'administration pour examiner et modérer les signalements et gérer les utilisateurs.
  */
 public class AdminActivity extends AppCompatActivity {
 
-    private RecyclerView rvReports, rvUsers;
+    private RecyclerView rvReports, adminEtSuperAdmin;
     private Button btnTabReports, btnTabUsers;
     private ReportsAdapter reportsAdapter;
     private UsersAdapter usersAdapter;
@@ -64,23 +60,11 @@ public class AdminActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_admin);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -97,6 +81,7 @@ public class AdminActivity extends AppCompatActivity {
 
         userRepository = new UserRepository(this);
         userRepository.syncSuperAdminIdFromCloud(null);
+        userRepository.syncFounderIdFromCloud(null);
         adminViewModel = new androidx.lifecycle.ViewModelProvider(this).get(td.teladoum.baobab.viewmodels.AdminViewModel.class);
         setupViewModelObservers();
         notificationRepository = new NotificationRepository(this);
@@ -142,7 +127,64 @@ public class AdminActivity extends AppCompatActivity {
         }
         Button btnManageBlueBadges = findViewById(R.id.btnManageBlueBadges);
         if (btnManageBlueBadges != null) {
-            btnManageBlueBadges.setOnClickListener(v -> showManageBlueBadgesDialog());
+            if (currentUser != null && (userRepository.isSuperAdmin(currentUser.getId()) || currentUser.isFondateur() || currentUser.getId() == 1)) {
+                btnManageBlueBadges.setVisibility(View.VISIBLE);
+                btnManageBlueBadges.setOnClickListener(v -> showManageBlueBadgesDialog());
+            } else {
+                btnManageBlueBadges.setVisibility(View.GONE);
+            }
+        }
+
+        View layoutVerificationConfig = findViewById(R.id.layoutVerificationConfig);
+        SwitchMaterial switchVerifyChoice = findViewById(R.id.switchVerifyChoice);
+        SwitchMaterial switchVerifyWhatsapp = findViewById(R.id.switchVerifyWhatsapp);
+        SwitchMaterial switchVerifySms = findViewById(R.id.switchVerifySms);
+
+        boolean isFounderOrSuperAdmin = currentUser != null && (userRepository.isSuperAdmin(currentUser.getId()) || currentUser.isFondateur() || currentUser.getId() == 1);
+        if (layoutVerificationConfig != null) {
+            if (isFounderOrSuperAdmin) {
+                layoutVerificationConfig.setVisibility(View.VISIBLE);
+
+                String currentMode = td.teladoum.baobab.utils.VerificationConfigHelper.getVerificationMode(this);
+                switchVerifyChoice.setChecked("choice".equals(currentMode));
+                switchVerifyWhatsapp.setChecked("whatsapp".equals(currentMode));
+                switchVerifySms.setChecked("sms".equals(currentMode));
+
+                switchVerifyChoice.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (isChecked) {
+                        switchVerifyWhatsapp.setChecked(false);
+                        switchVerifySms.setChecked(false);
+                        td.teladoum.baobab.utils.VerificationConfigHelper.setVerificationMode(this, "choice");
+                        Toasty.success(this, "Mode: Laisser l'utilisateur choisir activé", Toast.LENGTH_SHORT).show();
+                    } else if (!switchVerifyWhatsapp.isChecked() && !switchVerifySms.isChecked()) {
+                        switchVerifyChoice.setChecked(true);
+                    }
+                });
+
+                switchVerifyWhatsapp.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (isChecked) {
+                        switchVerifyChoice.setChecked(false);
+                        switchVerifySms.setChecked(false);
+                        td.teladoum.baobab.utils.VerificationConfigHelper.setVerificationMode(this, "whatsapp");
+                        Toasty.success(this, "Mode: Forcer uniquement WhatsApp activé", Toast.LENGTH_SHORT).show();
+                    } else if (!switchVerifyChoice.isChecked() && !switchVerifySms.isChecked()) {
+                        switchVerifyChoice.setChecked(true);
+                    }
+                });
+
+                switchVerifySms.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                    if (isChecked) {
+                        switchVerifyChoice.setChecked(false);
+                        switchVerifyWhatsapp.setChecked(false);
+                        td.teladoum.baobab.utils.VerificationConfigHelper.setVerificationMode(this, "sms");
+                        Toasty.success(this, "Mode: Forcer uniquement SMS OTP activé", Toast.LENGTH_SHORT).show();
+                    } else if (!switchVerifyChoice.isChecked() && !switchVerifyWhatsapp.isChecked()) {
+                        switchVerifyChoice.setChecked(true);
+                    }
+                });
+            } else {
+                layoutVerificationConfig.setVisibility(View.GONE);
+            }
         }
         listenToAnnouncementState();
         listenToRealtimeStatistics();
@@ -152,98 +194,69 @@ public class AdminActivity extends AppCompatActivity {
         setupAdminViewModelObservers();
 
         rvReports = findViewById(R.id.rvReports);
-        rvUsers = findViewById(R.id.rvUsers);
+        adminEtSuperAdmin = findViewById(R.id.adminEtSuperAdmin);
 
         rvReports.setLayoutManager(new LinearLayoutManager(this));
-        rvUsers.setLayoutManager(new LinearLayoutManager(this));
+        adminEtSuperAdmin.setLayoutManager(new LinearLayoutManager(this));
 
         reportsAdapter = new ReportsAdapter(reportsList, new OnReportActionListener() {
             @Override
             public void onDeletePost(PostRepository.ReportItem item) {
                 new AlertDialog.Builder(AdminActivity.this)
-                        .setTitle("Supprimer la publication")
-                        .setMessage("Voulez-vous supprimer ce post signalé ? Cette action est irréversible.")
-                        .setPositiveButton("Supprimer", (dialog, which) -> {
+                        .setTitle(getString(R.string.dialog_title_delete_post))
+                        .setMessage(getString(R.string.dialog_msg_delete_reported_post))
+                        .setPositiveButton(getString(R.string.delete), (dialog, which) -> {
                             postRepository.deletePost(item.postId, item.reporterId);
                             postRepository.deleteReport(item.reportId);
-                            Toasty.success(AdminActivity.this, "Publication supprimée", Toasty.LENGTH_SHORT).show();
+                            Toasty.success(AdminActivity.this, getString(R.string.toast_post_deleted), Toasty.LENGTH_SHORT).show();
                             loadReports();
-                        })
-                        .setNegativeButton("Annuler", null)
-                        .show();
-            }
-
-            @Override
-            public void onDismiss(PostRepository.ReportItem item) {
-                postRepository.deleteReport(item.reportId);
-                Toasty.info(AdminActivity.this, "Signalement ignoré", Toasty.LENGTH_SHORT).show();
-                loadReports();
-            }
-        });
-
-        usersAdapter = new UsersAdapter(usersList, userRepository, new OnUserActionListener() {
-            @Override
-            public void onDeleteUser(User user) {
-                int primarySuperAdminId = userRepository.getPrimarySuperAdminId();
-                if (userRepository.isPrimarySuperAdmin(user.getId())) {
-                    if (sessionManager.getUserId() != primarySuperAdminId) {
-                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "⚠️ L'administrateur " + currentUser.getName() + " a tenté de supprimer le 1er Super Admin.");
-                    }
-                    Toasty.error(AdminActivity.this, getString(R.string.toast_cannot_delete_primary_admin), Toasty.LENGTH_SHORT).show();
-                    return;
-                }
-                if (userRepository.isSuperAdmin(user.getId()) && !userRepository.isPrimarySuperAdmin(sessionManager.getUserId())) {
-                    Toasty.error(AdminActivity.this, getString(R.string.toast_only_primary_can_delete_super_admin), Toasty.LENGTH_SHORT).show();
-                    return;
-                }
-                if (user.getId() == sessionManager.getUserId() && userRepository.isSuperAdmin(user.getId())) {
-                    showDeleteAccountWithSuccessorDialog(user);
-                    return;
-                }
-                new AlertDialog.Builder(AdminActivity.this)
-                        .setTitle(getString(R.string.dialog_title_delete_account))
-                        .setMessage("Voulez-vous vraiment supprimer le compte de " + user.getName() + " ? Cette action supprimera définitivement toutes ses données.")
-                        .setPositiveButton(getString(R.string.delete), (dialog, which) -> {
-                            userRepository.deleteUser(user.getId(), sessionManager.getUserId());
-                            Toasty.success(AdminActivity.this, getString(R.string.toast_account_deleted), Toasty.LENGTH_SHORT).show();
-                            loadUsers();
                         })
                         .setNegativeButton(getString(R.string.cancel), null)
                         .show();
             }
 
             @Override
+            public void onDismiss(PostRepository.ReportItem item) {
+                postRepository.deleteReport(item.reportId);
+                Toasty.info(AdminActivity.this, getString(R.string.toast_report_ignored), Toasty.LENGTH_SHORT).show();
+                loadReports();
+            }
+        });
+
+        usersAdapter = new UsersAdapter(usersList, userRepository, sessionManager.getUserId(), new OnUserActionListener() {
+            @Override
             public void onSuspendUser(User user) {
                 int primarySuperAdminId = userRepository.getPrimarySuperAdminId();
                 if (userRepository.isPrimarySuperAdmin(user.getId())) {
                     if (sessionManager.getUserId() != primarySuperAdminId) {
-                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "⚠️ L'administrateur " + currentUser.getName() + " a tenté de suspendre le 1er Super Admin.");
+                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "⚠️ L'administrateur " + currentUser.getName() + " a tenté de suspendre le Fondateur.");
                     }
-                    Toasty.error(AdminActivity.this, "Impossible de suspendre le 1er Super Admin (Fondateur) 🚫", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(AdminActivity.this, getString(R.string.toast_cannot_suspend_primary_admin), Toasty.LENGTH_SHORT).show();
                     return;
                 }
-                if (userRepository.isSuperAdmin(user.getId()) && !userRepository.isPrimarySuperAdmin(sessionManager.getUserId())) {
-                    Toasty.error(AdminActivity.this, "Seul le 1er Super Admin peut suspendre un autre Super Admin", Toasty.LENGTH_SHORT).show();
+                boolean isOperatorSuperAdmin = userRepository.isSuperAdmin(sessionManager.getUserId());
+                if (!isOperatorSuperAdmin) {
+                    Toasty.error(AdminActivity.this, getString(R.string.toast_super_admin_only), Toasty.LENGTH_SHORT).show();
                     return;
                 }
                 boolean currentlySuspended = user.isSuspended();
                 if (currentlySuspended) {
                     userRepository.suspendUser(user.getId(), false, null);
-                    Toasty.success(AdminActivity.this, "Compte réactivé", Toasty.LENGTH_SHORT).show();
+                    Toasty.success(AdminActivity.this, getString(R.string.toast_user_reactivated), Toasty.LENGTH_SHORT).show();
                     loadUsers();
                 } else {
                     final EditText inputReason = new EditText(AdminActivity.this);
-                    inputReason.setHint("Raison de la suspension (ex: Spam)");
+                    inputReason.setHint(R.string.hint_suspension_reason);
                     new AlertDialog.Builder(AdminActivity.this)
-                            .setTitle("Suspendre l'utilisateur 🚫")
+                            .setTitle(getString(R.string.dialog_title_suspend_user))
                             .setView(inputReason)
-                            .setPositiveButton("Suspendre", (dialog, which) -> {
+                            .setPositiveButton(getString(R.string.btn_suspend), (dialog, which) -> {
                                 String reason = inputReason.getText().toString().trim();
-                                userRepository.suspendUser(user.getId(), true, reason.isEmpty() ? "Violation des règles" : reason);
-                                Toasty.warning(AdminActivity.this, "Utilisateur suspendu", Toasty.LENGTH_SHORT).show();
+                                userRepository.suspendUser(user.getId(), true, reason.isEmpty() ? getString(R.string.default_violation_reason) : reason);
+                                Toasty.warning(AdminActivity.this, getString(R.string.toast_user_suspended), Toasty.LENGTH_SHORT).show();
                                 loadUsers();
                             })
-                            .setNegativeButton("Annuler", null)
+                            .setNegativeButton(getString(R.string.cancel), null)
                             .show();
                 }
             }
@@ -253,18 +266,18 @@ public class AdminActivity extends AppCompatActivity {
                 int primarySuperAdminId = userRepository.getPrimarySuperAdminId();
                 if (userRepository.isPrimarySuperAdmin(user.getId())) {
                     if (sessionManager.getUserId() != primarySuperAdminId) {
-                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "⚠️ L'administrateur " + currentUser.getName() + " a tenté de limiter le partage du 1er Super Admin.");
+                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "L'administrateur " + currentUser.getName() + " a tenté de limiter le partage du Fondateur.");
                     }
-                    Toasty.error(AdminActivity.this, "Impossible de restreindre le 1er Super Admin (Fondateur) 🚫", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(AdminActivity.this, "Impossible de restreindre le Fondateur", Toasty.LENGTH_SHORT).show();
                     return;
                 }
                 if (userRepository.isSuperAdmin(user.getId()) && !userRepository.isPrimarySuperAdmin(sessionManager.getUserId())) {
-                    Toasty.error(AdminActivity.this, "Seul le 1er Super Admin peut restreindre un autre Super Admin", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(AdminActivity.this, getString(R.string.toast_only_primary_can_restrict), Toasty.LENGTH_SHORT).show();
                     return;
                 }
                 String[] options = {"1 Heure", "24 Heures", "7 Jours", "30 Jours", "Permanent", "Retirer la limitation"};
                 new AlertDialog.Builder(AdminActivity.this)
-                        .setTitle("Limiter le partage pour " + user.getName())
+                        .setTitle(getString(R.string.dialog_title_limit_sharing, user.getName()))
                         .setItems(options, (dialog, which) -> {
                             Calendar calendar = Calendar.getInstance();
                             String untilDateStr = null;
@@ -311,14 +324,14 @@ public class AdminActivity extends AppCompatActivity {
                 int primarySuperAdminId = userRepository.getPrimarySuperAdminId();
                 if (userRepository.isPrimarySuperAdmin(user.getId())) {
                     if (sessionManager.getUserId() != primarySuperAdminId) {
-                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "⚠️ L'administrateur " + currentUser.getName() + " a tenté de retirer les privilèges du 1er Super Admin.");
+                        notificationRepository.addNotification(primarySuperAdminId, sessionManager.getUserId(), "ADMIN_SECURITY_ALERT", "USER", primarySuperAdminId, "⚠️ L'administrateur " + currentUser.getName() + " a tenté de retirer les privilèges du Fondateur.");
                     }
-                    Toasty.error(AdminActivity.this, "Impossible de rétrograder le 1er Super Admin (Fondateur)", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(AdminActivity.this, "Impossible de rétrograder le Fondateur", Toasty.LENGTH_SHORT).show();
                     return;
                 }
 
                 if (userRepository.isSuperAdmin(user.getId()) && !userRepository.isPrimarySuperAdmin(sessionManager.getUserId())) {
-                    Toasty.error(AdminActivity.this, "Seul le 1er Super Admin peut modifier le rôle d'un autre Super Admin", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(AdminActivity.this, "Seul le Fondateur peut modifier le rôle d'un autre Super Admin", Toasty.LENGTH_SHORT).show();
                     return;
                 }
 
@@ -336,9 +349,9 @@ public class AdminActivity extends AppCompatActivity {
                     return;
                 }
 
-                String[] promoteOptions = {"Administrateur Simple 🛡️", "Super Admin 👑"};
+                String[] promoteOptions = {"Super Admin 👑", "Administrateur Simple 🛡️"};
                 new AlertDialog.Builder(AdminActivity.this)
-                        .setTitle("Promouvoir " + user.getName())
+                        .setTitle(getString(R.string.dialog_title_promote, user.getName()))
                         .setItems(promoteOptions, (dialog, which) -> {
                             if (which == 0) {
                                 userRepository.setSimpleAdmin(user.getId(), true);
@@ -351,30 +364,56 @@ public class AdminActivity extends AppCompatActivity {
                         })
                         .show();
             }
+
+            @Override
+            public void onDemoteUser(User user) {
+                if (userRepository.isPrimarySuperAdmin(user.getId())) {
+                    Toasty.error(AdminActivity.this, "Impossible de rétrograder le Fondateur", Toasty.LENGTH_SHORT).show();
+                    return;
+                }
+
+                boolean isOperatorSuperAdmin = userRepository.isSuperAdmin(sessionManager.getUserId());
+                if (!isOperatorSuperAdmin) {
+                    Toasty.error(AdminActivity.this, "Action réservée aux Super Admins", Toasty.LENGTH_SHORT).show();
+                    return;
+                }
+
+                if (userRepository.isSuperAdmin(user.getId())) {
+                    userRepository.removeSuperAdmin(user.getId(), sessionManager.getUserId());
+                    userRepository.setSimpleAdmin(user.getId(), true);
+                    Toasty.success(AdminActivity.this, getString(R.string.toast_demoted_simple_admin, user.getName()), Toasty.LENGTH_SHORT).show();
+                    loadUsers();
+                } else if (user.isAdmin()) {
+                    userRepository.setSimpleAdmin(user.getId(), false);
+                    Toasty.success(AdminActivity.this, getString(R.string.toast_demoted_simple_user, user.getName()), Toasty.LENGTH_SHORT).show();
+                    loadUsers();
+                }
+            }
         });
 
         rvReports.setAdapter(reportsAdapter);
-        rvUsers.setAdapter(usersAdapter);
-
-        btnTabReports.setOnClickListener(v -> {
-            btnTabReports.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#B71C1C")));
-            btnTabReports.setTextColor(Color.WHITE);
-            btnTabUsers.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#E0E0E0")));
-            btnTabUsers.setTextColor(Color.parseColor("#424242"));
-            rvReports.setVisibility(View.VISIBLE);
-            rvUsers.setVisibility(View.GONE);
-            loadReports();
-        });
+        adminEtSuperAdmin.setAdapter(usersAdapter);
 
         btnTabUsers.setOnClickListener(v -> {
-            btnTabUsers.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#B71C1C")));
+            btnTabUsers.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_dark_red)));
             btnTabUsers.setTextColor(Color.WHITE);
-            btnTabReports.setBackgroundTintList(ColorStateList.valueOf(Color.parseColor("#E0E0E0")));
-            btnTabReports.setTextColor(Color.parseColor("#424242"));
-            rvUsers.setVisibility(View.VISIBLE);
+            btnTabReports.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_light_grey)));
+            btnTabReports.setTextColor(ContextCompat.getColor(this, R.color.color_dark_grey));
+            adminEtSuperAdmin.setVisibility(View.VISIBLE);
             rvReports.setVisibility(View.GONE);
             loadUsers();
         });
+
+        btnTabReports.setOnClickListener(v -> {
+            btnTabReports.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_dark_red)));
+            btnTabReports.setTextColor(Color.WHITE);
+            btnTabUsers.setBackgroundTintList(ColorStateList.valueOf(ContextCompat.getColor(this, R.color.color_light_grey)));
+            btnTabUsers.setTextColor(ContextCompat.getColor(this, R.color.color_dark_grey));
+            rvReports.setVisibility(View.VISIBLE);
+            adminEtSuperAdmin.setVisibility(View.GONE);
+            loadReports();
+        });
+
 
         userRepository.syncAllUsersFromCloud(() -> {
             loadReports();
@@ -413,8 +452,14 @@ public class AdminActivity extends AppCompatActivity {
 
     private void loadUsers() {
         List<User> list = userRepository.getAllUsers();
+        List<User> adminList = new ArrayList<>();
+        for (User u : list) {
+            if (userRepository.isPrimarySuperAdmin(u.getId()) || userRepository.isSuperAdmin(u.getId()) || u.isAdmin() || u.isFondateur()) {
+                adminList.add(u);
+            }
+        }
         usersList.clear();
-        usersList.addAll(list);
+        usersList.addAll(adminList);
         usersAdapter.notifyDataSetChanged();
         updateUserStatistics();
     }
@@ -557,12 +602,7 @@ public class AdminActivity extends AppCompatActivity {
 
         java.util.Collections.sort(onlineUserNames, String.CASE_INSENSITIVE_ORDER);
 
-        String statsText = "📊 Statistiques de l'application :\n" +
-                "• Total des abonnés : " + total + " (👨 " + male + " | 👩 " + female + ")\n" +
-                "• 🟢 En ligne actuellement : " + onlineUserNames.size() + "\n (👉 Cliquer pour voir la liste)\n" +
-                "• 🟢 Connectés aujourd'hui (Journalier) : " + dailyActive + "\n" +
-                "• 📅 Connectés ce mois-ci (Mensuel) : " + monthlyActive + "\n" +
-                "• 🗓️ Connectés cette année (Annuel) : " + yearlyActive;
+        String statsText = getString(R.string.admin_stats_format, total, male, female, onlineUserNames.size(), dailyActive, monthlyActive, yearlyActive);
 
         tvAdminStats.setText(statsText);
         final List<String> currentOnlineNames = new ArrayList<>(onlineUserNames);
@@ -592,9 +632,9 @@ public class AdminActivity extends AppCompatActivity {
     private void showOnlineUsersListDialog(List<String> names) {
         if (names == null || names.isEmpty()) {
             new AlertDialog.Builder(this)
-                    .setTitle("🟢 En ligne actuellement (0)")
-                    .setMessage("Aucun utilisateur n'est connecté pour le moment.")
-                    .setPositiveButton("Fermer", null)
+                    .setTitle(getString(R.string.dialog_title_online_users, 0))
+                    .setMessage(getString(R.string.dialog_msg_no_users_online))
+                    .setPositiveButton(getString(R.string.btn_close), null)
                     .show();
             return;
         }
@@ -614,15 +654,15 @@ public class AdminActivity extends AppCompatActivity {
         TextView tvContent = new TextView(this);
         tvContent.setText(sb.toString());
         tvContent.setTextSize(15f);
-        tvContent.setTextColor(Color.parseColor("#2E7D32"));
+        tvContent.setTextColor(ContextCompat.getColor(this, R.color.colorPrimary));
         tvContent.setTypeface(null, android.graphics.Typeface.BOLD);
 
         scrollView.addView(tvContent);
 
         new AlertDialog.Builder(this)
-                .setTitle("🟢 En ligne actuellement (" + names.size() + ")")
+                .setTitle(getString(R.string.dialog_title_online_users, names.size()))
                 .setView(scrollView)
-                .setPositiveButton("Fermer", null)
+                .setPositiveButton(getString(R.string.btn_close), null)
                 .show();
     }
 
@@ -631,24 +671,7 @@ public class AdminActivity extends AppCompatActivity {
         certificationListener = new com.google.firebase.database.ValueEventListener() {
             @Override
             public void onDataChange(@NonNull com.google.firebase.database.DataSnapshot snapshot) {
-                List<java.util.Map<String, Object>> requests = new ArrayList<>();
-                for (com.google.firebase.database.DataSnapshot child : snapshot.getChildren()) {
-                    try {
-                        Integer uId = child.child("userId").getValue(Integer.class);
-                        String uName = child.child("userName").getValue(String.class);
-                        String just = child.child("justification").getValue(String.class);
-                        if (uId != null && uId > 0) {
-                            java.util.Map<String, Object> req = new java.util.HashMap<>();
-                            req.put("userId", uId);
-                            req.put("userName", uName != null ? uName : "Utilisateur");
-                            req.put("justification", just != null ? just : "");
-                            requests.add(req);
-                        }
-                    } catch (Exception ignored) {}
-                }
-                if (!requests.isEmpty() && !isFinishing()) {
-                    showCertificationReviewDialog(requests);
-                }
+                // Background listener
             }
 
             @Override
@@ -677,31 +700,49 @@ public class AdminActivity extends AppCompatActivity {
         String[] items = new String[requests.size()];
         for (int i = 0; i < requests.size(); i++) {
             java.util.Map<String, Object> req = requests.get(i);
-            items[i] = "🌟 " + req.get("userName") + " : " + req.get("justification");
+            String userName = (String) req.get("userName");
+            if (userName == null || userName.isEmpty()) userName = "Utilisateur";
+            String docType = (String) req.get("docType");
+            if (docType == null || docType.isEmpty()) docType = "Document";
+            String fullName = (String) req.get("fullNameOnDoc");
+
+            items[i] = "🌟 " + userName + " (" + docType + (fullName != null && !fullName.isEmpty() ? " - " + fullName : "") + ")";
         }
 
         SessionManager sm = new SessionManager(this);
         new AlertDialog.Builder(this)
-                .setTitle("🌟 Demandes de Certification (" + requests.size() + ")")
+                .setTitle(getString(R.string.dialog_title_certification_requests, requests.size()))
                 .setItems(items, (dialog, which) -> {
                     java.util.Map<String, Object> req = requests.get(which);
-                    int targetUserId = (int) req.get("userId");
+                    Object userIdObj = req.get("userId");
+                    int targetUserId = 0;
+                    if (userIdObj instanceof Number) {
+                        targetUserId = ((Number) userIdObj).intValue();
+                    }
+                    final int finalTargetUserId = targetUserId;
                     String targetUserName = (String) req.get("userName");
+                    if (targetUserName == null || targetUserName.isEmpty()) targetUserName = "Utilisateur";
+                    final String finalTargetUserName = targetUserName;
 
-                    String[] actions = {"Approuver (Accorder le Badge Bleu 🌟)", "Refuser la demande ❌"};
+                    if (finalTargetUserId <= 0) {
+                        Toasty.error(AdminActivity.this, getString(R.string.toast_invalid_user_id), Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+
+                    String[] actions = {"Approuver", "Refuser"};
                     new AlertDialog.Builder(this)
-                            .setTitle("Demande de " + targetUserName)
+                            .setTitle(getString(R.string.dialog_title_request_from, finalTargetUserName))
                             .setItems(actions, (dialog2, whichAction) -> {
                                 if (whichAction == 0) {
-                                    userRepository.setUserVerified(targetUserId, true);
-                                    com.google.firebase.database.FirebaseDatabase.getInstance().getReference("certification_requests").child(String.valueOf(targetUserId)).removeValue();
-                                    notificationRepository.addNotification(targetUserId, sm.getUserId(), "CERTIFICATION_APPROVED", "USER", targetUserId, "🎉 Félicitations ! Votre compte a été certifié et a obtenu le Badge Bleu 🌟 !");
-                                    Toasty.success(AdminActivity.this, "Badge Bleu accordé à " + targetUserName + " 🌟", Toast.LENGTH_SHORT).show();
+                                    userRepository.setUserVerified(finalTargetUserId, true);
+                                    com.google.firebase.database.FirebaseDatabase.getInstance().getReference("certification_requests").child(String.valueOf(finalTargetUserId)).removeValue();
+                                    notificationRepository.addNotification(finalTargetUserId, sm.getUserId(), "CERTIFICATION_APPROVED", "USER", finalTargetUserId, "🎉 Félicitations ! Votre compte a été certifié et a obtenu le Badge Bleu 🌟 !");
+                                    Toasty.success(AdminActivity.this, "Certification approuvée pour " + finalTargetUserName + " 🌟", Toast.LENGTH_SHORT).show();
                                     loadUsers();
                                 } else {
-                                    com.google.firebase.database.FirebaseDatabase.getInstance().getReference("certification_requests").child(String.valueOf(targetUserId)).removeValue();
-                                    notificationRepository.addNotification(targetUserId, sm.getUserId(), "CERTIFICATION_REJECTED", "USER", targetUserId, "Votre demande de certification bleue n'a pas été retenue.");
-                                    Toasty.info(AdminActivity.this, "Demande refusée", Toast.LENGTH_SHORT).show();
+                                    com.google.firebase.database.FirebaseDatabase.getInstance().getReference("certification_requests").child(String.valueOf(finalTargetUserId)).removeValue();
+                                    notificationRepository.addNotification(finalTargetUserId, sm.getUserId(), "CERTIFICATION_REJECTED", "USER", finalTargetUserId, "Votre demande de certification bleue n'a pas été retenue.");
+                                    Toasty.info(AdminActivity.this, getString(R.string.toast_request_declined), Toast.LENGTH_SHORT).show();
                                 }
                             })
                             .show();
@@ -712,120 +753,69 @@ public class AdminActivity extends AppCompatActivity {
 
     private void showNominateSuperAdminDialog() {
         SessionManager sm = new SessionManager(this);
-        List<User> allUsers = userRepository.getAllUsers();
+        td.teladoum.baobab.repositories.FriendRepository friendRepository = new td.teladoum.baobab.repositories.FriendRepository(this);
+        List<User> friends = friendRepository.getFriendsList(sm.getUserId(), null);
         List<User> candidates = new ArrayList<>();
-        for (User u : allUsers) {
-            if (u.getId() != sm.getUserId()) {
+        for (User u : friends) {
+            if (u.getId() != sm.getUserId() && !u.isAdmin() && !userRepository.isSuperAdmin(u.getId()) && !userRepository.isPrimarySuperAdmin(u.getId())) {
                 candidates.add(u);
             }
         }
 
         if (candidates.isEmpty()) {
-            Toasty.info(this, "Aucun autre utilisateur disponible", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.toast_no_other_users_available), Toast.LENGTH_SHORT).show();
             return;
         }
 
         String[] candidateNames = new String[candidates.size()];
         for (int i = 0; i < candidates.size(); i++) {
             User c = candidates.get(i);
-            candidateNames[i] = (c.getName() != null ? c.getName() : c.getEmail()) + " (" + (userRepository.isPrimarySuperAdmin(c.getId()) ? "1er Super Admin" : (userRepository.isSuperAdmin(c.getId()) ? "Super Admin" : (c.isAdmin() ? "Admin" : "Membre"))) + ")";
+            candidateNames[i] = (c.getName() != null ? c.getName() : c.getEmail()) + " (" + (userRepository.isPrimarySuperAdmin(c.getId()) ? "Fondateur" : (userRepository.isSuperAdmin(c.getId()) ? "Super Admin" : (c.isAdmin() ? "Admin" : "Membre"))) + ")";
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Nommer / Gérer les Super Admins")
+                .setTitle(getString(R.string.dialog_title_nominate_user))
                 .setItems(candidateNames, (dialog, which) -> {
                     User chosen = candidates.get(which);
                     boolean isPrimary = userRepository.isPrimarySuperAdmin(sm.getUserId());
                     if (isPrimary) {
-                        String[] roles = {"Nommer Super Admin (Intérim)", "Transférer 1er Super Admin (Fondateur)"};
+                        String[] options = {"Nommer Super Admin", "Nommer Admin"};
                         new AlertDialog.Builder(this)
-                                .setTitle("Sélectionner le rôle pour " + chosen.getName())
-                                .setItems(roles, (dialog2, whichRole) -> {
-                                    if (whichRole == 0) {
-                                        userRepository.appointSuperAdmin(chosen.getId());
-                                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais Super Admin (Intérim) 👑", Toasty.LENGTH_SHORT).show();
+                                .setTitle(getString(R.string.dialog_title_role_for, chosen.getName()))
+                                .setItems(options, (dialog2, whichOption) -> {
+                                    if (whichOption == 0) {
+                                        String[] roles = {"Nommer Super Admin (Intérim)", "Transférer Fondateur"};
+                                        new AlertDialog.Builder(this)
+                                                .setTitle(getString(R.string.dialog_title_select_super_admin_role))
+                                                .setItems(roles, (dialog3, whichRole) -> {
+                                                    if (whichRole == 0) {
+                                                        userRepository.appointSuperAdmin(chosen.getId());
+                                                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais Super Admin (Intérim) 👑", Toasty.LENGTH_SHORT).show();
+                                                    } else {
+                                                        userRepository.transferPrimarySuperAdmin(chosen.getId());
+                                                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais le Fondateur 👑", Toast.LENGTH_LONG).show();
+                                                    }
+                                                    loadUsers();
+                                                })
+                                                .show();
                                     } else {
-                                        userRepository.transferPrimarySuperAdmin(chosen.getId());
-                                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais le 1er Super Admin 👑", Toasty.LENGTH_SHORT).show();
+                                        userRepository.setSimpleAdmin(chosen.getId(), true);
+                                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais Administrateur 🛡️", Toasty.LENGTH_SHORT).show();
+                                        loadUsers();
                                     }
-                                    loadUsers();
                                 })
                                 .show();
                     } else {
-                        userRepository.appointSuperAdmin(chosen.getId());
-                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais Super Admin (Intérim) 👑", Toasty.LENGTH_SHORT).show();
+                        userRepository.setSimpleAdmin(chosen.getId(), true);
+                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais Administrateur 🛡️", Toasty.LENGTH_SHORT).show();
                         loadUsers();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(getString(R.string.cancel), null)
                 .show();
     }
 
-    private void showDeleteAccountWithSuccessorDialog(User user) {
-        SessionManager sm = new SessionManager(this);
-        List<User> allUsers = userRepository.getAllUsers();
-        List<User> candidates = new ArrayList<>();
-        for (User u : allUsers) {
-            if (u.getId() != user.getId()) {
-                candidates.add(u);
-            }
-        }
 
-        if (candidates.isEmpty()) {
-            new AlertDialog.Builder(this)
-                    .setTitle("Suppression impossible 🚫")
-                    .setMessage("En tant que Super Admin, vous ne pouvez pas supprimer votre compte tant qu'aucun autre utilisateur n'est inscrit dans l'application pour vous succéder.")
-                    .setPositiveButton("OK", null)
-                    .show();
-            return;
-        }
-
-        String[] candidateNames = new String[candidates.size()];
-        for (int i = 0; i < candidates.size(); i++) {
-            User c = candidates.get(i);
-            candidateNames[i] = (c.getName() != null ? c.getName() : c.getEmail()) + " (" + (userRepository.isPrimarySuperAdmin(c.getId()) ? "1er Super Admin" : (userRepository.isSuperAdmin(c.getId()) ? "Super Admin" : (c.isAdmin() ? "Admin" : "Membre"))) + ")";
-        }
-
-        new AlertDialog.Builder(this)
-                .setTitle("👑 Nommer un successeur Super Admin")
-                .setMessage("Avant de supprimer votre compte de Super Admin, vous devez désigner un successeur :")
-                .setItems(candidateNames, (dialog, which) -> {
-                    User chosen = candidates.get(which);
-                    if (userRepository.isPrimarySuperAdmin(user.getId())) {
-                        userRepository.transferPrimarySuperAdmin(chosen.getId());
-                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais le nouveau 1er Super Admin 👑", Toasty.LENGTH_LONG).show();
-                    } else {
-                        userRepository.appointSuperAdmin(chosen.getId());
-                        Toasty.success(AdminActivity.this, chosen.getName() + " est désormais Super Admin 👑", Toasty.LENGTH_LONG).show();
-                    }
-                    userRepository.deleteUser(user.getId(), sm.getUserId());
-                    if (user.getId() != -1) {
-                        NotificationRepository notificationRepo = new NotificationRepository(this);
-                        notificationRepo.clearNotificationsForUser(user.getId());
-                    }
-                    sm.logout();
-                    try {
-                        new td.teladoum.baobab.repositories.AuthRepository(this).signOut();
-                    } catch (Exception ignored) {}
-                    try {
-                        com.facebook.login.LoginManager.getInstance().logOut();
-                    } catch (Exception ignored) {}
-                    try {
-                        com.google.android.gms.auth.api.signin.GoogleSignInOptions gso =
-                                new com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
-                                        com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).build();
-                        com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(this, gso).signOut();
-                    } catch (Exception ignored) {}
-
-                    Toasty.success(AdminActivity.this, "Compte supprimé avec succès", Toasty.LENGTH_SHORT).show();
-                    android.content.Intent intent = new android.content.Intent(AdminActivity.this, LoginActivity.class);
-                    intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
-                    startActivity(intent);
-                    finish();
-                })
-                .setNegativeButton("Annuler", null)
-                .show();
-    }
 
     @Override
     public boolean onSupportNavigateUp() {
@@ -987,7 +977,7 @@ public class AdminActivity extends AppCompatActivity {
 
         final EditText input = new EditText(this);
         input.setHint(getString(R.string.admin_announcement_hint));
-        input.setText("Une nouvelle version de BaobabTD est disponible ! Profitez des nouvelles fonctionnalités.");
+        input.setText(R.string.new_version_available);
         container.addView(input);
 
         new AlertDialog.Builder(this)
@@ -1023,10 +1013,10 @@ public class AdminActivity extends AppCompatActivity {
     }
 
     private interface OnUserActionListener {
-        void onDeleteUser(User user);
         void onSuspendUser(User user);
         void onLimitShare(User user);
         void onToggleAdmin(User user);
+        void onDemoteUser(User user);
     }
 
     private static class ReportsAdapter extends RecyclerView.Adapter<ReportsAdapter.ViewHolder> {
@@ -1048,8 +1038,9 @@ public class AdminActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             PostRepository.ReportItem item = list.get(position);
-            holder.tvReportReporter.setText("Signalé par : " + (item.reporterName != null ? item.reporterName : "Utilisateur"));
-            holder.tvReportReason.setText("Raison : " + (item.reason != null && !item.reason.isEmpty() ? item.reason : "Contenu inapproprié"));
+            Context ctx = holder.itemView.getContext();
+            holder.tvReportReporter.setText(ctx.getString(R.string.reported_by_format, (item.reporterName != null ? item.reporterName : "Utilisateur")));
+            holder.tvReportReason.setText(ctx.getString(R.string.report_reason_format, (item.reason != null && !item.reason.isEmpty() ? item.reason : "Contenu inapproprié")));
             holder.tvReportContent.setText(item.postContent != null ? item.postContent : "(Média ou contenu vide)");
 
             if (item.imagePath != null && !item.imagePath.trim().isEmpty()) {
@@ -1096,12 +1087,14 @@ public class AdminActivity extends AppCompatActivity {
     private static class UsersAdapter extends RecyclerView.Adapter<UsersAdapter.ViewHolder> {
         private final List<User> list;
         private final UserRepository userRepository;
+        private final int currentUserId;
         private final OnUserActionListener listener;
         private boolean showAdminAndLimit = false;
 
-        public UsersAdapter(List<User> list, UserRepository userRepository, OnUserActionListener listener) {
+        public UsersAdapter(List<User> list, UserRepository userRepository, int currentUserId, OnUserActionListener listener) {
             this.list = list;
             this.userRepository = userRepository;
+            this.currentUserId = currentUserId;
             this.listener = listener;
         }
 
@@ -1124,41 +1117,47 @@ public class AdminActivity extends AppCompatActivity {
             holder.tvUserEmail.setText(user.getEmail() != null ? user.getEmail() : "");
 
             if (user.getId() == 1) {
-                holder.tvUserStatus.setText("👑 Super Admin");
-                holder.tvUserStatus.setBackgroundColor(Color.parseColor("#FFF8E1"));
-                holder.tvUserStatus.setTextColor(Color.parseColor("#F57F17"));
-                holder.btnToggleAdmin.setVisibility(View.GONE);
-                holder.btnSuspendUser.setVisibility(View.GONE);
-                holder.btnDeleteUser.setVisibility(View.GONE);
-                holder.btnLimitShare.setVisibility(View.GONE);
+                holder.tvUserStatus.setText(R.string.super_admin);
+                holder.tvUserStatus.setBackgroundColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_yellow_bg));
+                holder.tvUserStatus.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_yellow_text));
+                holder.layoutActionRow1.setVisibility(View.GONE);
+                holder.layoutActionRow2.setVisibility(View.GONE);
             } else {
+                holder.layoutActionRow1.setVisibility(showAdminAndLimit ? View.VISIBLE : View.GONE);
+                holder.layoutActionRow2.setVisibility(View.VISIBLE);
                 holder.btnToggleAdmin.setVisibility(showAdminAndLimit ? View.VISIBLE : View.GONE);
                 holder.btnLimitShare.setVisibility(showAdminAndLimit ? View.VISIBLE : View.GONE);
                 holder.btnSuspendUser.setVisibility(View.VISIBLE);
-                holder.btnDeleteUser.setVisibility(View.VISIBLE);
+
+                boolean isOperatorSuperAdmin = userRepository != null && userRepository.isSuperAdmin(currentUserId);
+                if (isOperatorSuperAdmin && (userRepository.isSuperAdmin(user.getId()) || user.isAdmin())) {
+                    holder.btnDemoteUser.setVisibility(View.VISIBLE);
+                } else {
+                    holder.btnDemoteUser.setVisibility(View.GONE);
+                }
 
                 if (userRepository != null && userRepository.isSuperAdmin(user.getId())) {
-                    holder.tvUserStatus.setText("👑 Super Admin");
-                    holder.tvUserStatus.setBackgroundColor(Color.parseColor("#FFF8E1"));
-                    holder.tvUserStatus.setTextColor(Color.parseColor("#F57F17"));
-                    holder.btnToggleAdmin.setText("Rétrograder");
+                    holder.tvUserStatus.setText(R.string.super_admin);
+                    holder.tvUserStatus.setBackgroundColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_yellow_bg));
+                    holder.tvUserStatus.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_yellow_text));
+                    holder.btnToggleAdmin.setText(R.string.demote);
                 } else if (user.isAdmin()) {
-                    holder.tvUserStatus.setText("🛡️ Admin Simple");
-                    holder.tvUserStatus.setBackgroundColor(Color.parseColor("#E3F2FD"));
-                    holder.tvUserStatus.setTextColor(Color.parseColor("#1565C0"));
-                    holder.btnToggleAdmin.setText("Rétrograder");
+                    holder.tvUserStatus.setText(R.string.simple_admin);
+                    holder.tvUserStatus.setBackgroundColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_blue_bg));
+                    holder.tvUserStatus.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_blue_text));
+                    holder.btnToggleAdmin.setText(R.string.demote);
                 } else if (user.isSuspended()) {
-                    holder.tvUserStatus.setText("Suspendu");
-                    holder.tvUserStatus.setBackgroundColor(Color.parseColor("#FFCDD2"));
-                    holder.tvUserStatus.setTextColor(Color.parseColor("#B71C1C"));
-                    holder.btnSuspendUser.setText("Réactiver");
-                    holder.btnToggleAdmin.setText("Promouvoir");
+                    holder.tvUserStatus.setText(R.string.suspended);
+                    holder.tvUserStatus.setBackgroundColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_red_bg));
+                    holder.tvUserStatus.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_dark_red));
+                    holder.btnSuspendUser.setText(R.string.reactivate);
+                    holder.btnToggleAdmin.setText(R.string.promote);
                 } else {
-                    holder.tvUserStatus.setText("Actif");
-                    holder.tvUserStatus.setBackgroundColor(Color.parseColor("#C8E6C9"));
-                    holder.tvUserStatus.setTextColor(Color.parseColor("#2E7D32"));
-                    holder.btnSuspendUser.setText("Suspendre");
-                    holder.btnToggleAdmin.setText("Promouvoir");
+                    holder.tvUserStatus.setText(R.string.active);
+                    holder.tvUserStatus.setBackgroundColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_green_bg));
+                    holder.tvUserStatus.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.colorPrimary));
+                    holder.btnSuspendUser.setText(R.string.suspend);
+                    holder.btnToggleAdmin.setText(R.string.promote);
                 }
             }
 
@@ -1178,10 +1177,6 @@ public class AdminActivity extends AppCompatActivity {
                 holder.tvUserRestriction.setVisibility(View.GONE);
             }
 
-            holder.btnDeleteUser.setOnClickListener(v -> {
-                if (listener != null) listener.onDeleteUser(user);
-            });
-
             holder.btnSuspendUser.setOnClickListener(v -> {
                 if (listener != null) listener.onSuspendUser(user);
             });
@@ -1193,6 +1188,14 @@ public class AdminActivity extends AppCompatActivity {
             holder.btnToggleAdmin.setOnClickListener(v -> {
                 if (listener != null) listener.onToggleAdmin(user);
             });
+
+            holder.btnDemoteUser.setOnClickListener(v -> {
+                if (listener != null) listener.onDemoteUser(user);
+            });
+
+            holder.btnDemoteUser.setOnClickListener(v -> {
+                if (listener != null) listener.onDemoteUser(user);
+            });
         }
 
         @Override
@@ -1202,32 +1205,36 @@ public class AdminActivity extends AppCompatActivity {
 
         static class ViewHolder extends RecyclerView.ViewHolder {
             TextView tvUserName, tvUserEmail, tvUserStatus, tvUserRestriction;
-            Button btnDeleteUser, btnSuspendUser, btnLimitShare, btnToggleAdmin;
+            Button btnSuspendUser, btnLimitShare, btnToggleAdmin, btnDemoteUser;
+            View layoutActionRow1, layoutActionRow2;
 
             public ViewHolder(@NonNull View itemView) {
                 super(itemView);
-                tvUserName = itemView.findViewById(R.id.tvUserName);
+                tvUserName = itemView.findViewById(R.id.tvUserNameAdmin);
                 tvUserEmail = itemView.findViewById(R.id.tvUserEmail);
                 tvUserStatus = itemView.findViewById(R.id.tvUserStatus);
                 tvUserRestriction = itemView.findViewById(R.id.tvUserRestriction);
-                btnDeleteUser = itemView.findViewById(R.id.btnDeleteUser);
                 btnSuspendUser = itemView.findViewById(R.id.btnSuspendUser);
                 btnLimitShare = itemView.findViewById(R.id.btnLimitShare);
                 btnToggleAdmin = itemView.findViewById(R.id.btnToggleAdmin);
+                btnDemoteUser = itemView.findViewById(R.id.btnDemoteUser);
+                layoutActionRow1 = itemView.findViewById(R.id.layoutActionRow1);
+                layoutActionRow2 = itemView.findViewById(R.id.layoutActionRow2);
             }
         }
     }
 
     private void showManageBlueBadgesDialog() {
         String[] choices = {
-            "📋 Voir les demandes de certification en attente",
-            "🌟 Gérer / Retirer le badge bleu des utilisateurs certifiés"
+            getString(R.string.admin_cert_request_option_1),
+            getString(R.string.admin_cert_request_option_2)
         };
         new AlertDialog.Builder(this)
-                .setTitle("Gestion des Badges Bleus 🛡️")
+                .setTitle(getString(R.string.admin_cert_management_title))
                 .setItems(choices, (dialog, which) -> {
                     if (which == 0) {
-                        loadCertificationRequestsAndShow();
+                        Intent intent = new Intent(AdminActivity.this, CertificationActivity.class);
+                        startActivity(intent);
                     } else if (which == 1) {
                         showVerifiedUsersDialog();
                     }
@@ -1243,12 +1250,36 @@ public class AdminActivity extends AppCompatActivity {
                         List<java.util.Map<String, Object>> requests = new ArrayList<>();
                         for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
                             try {
-                                java.util.Map<String, Object> map = (java.util.Map<String, Object>) snap.getValue();
-                                if (map != null) requests.add(map);
-                            } catch (Exception ignored) {}
+                                Object val = snap.getValue();
+                                java.util.Map<String, Object> map = new java.util.HashMap<>();
+                                if (val instanceof java.util.Map) {
+                                    map.putAll((java.util.Map<String, Object>) val);
+                                } else {
+                                    Long uIdLong = snap.child("userId").getValue(Long.class);
+                                    Integer uIdInt = snap.child("userId").getValue(Integer.class);
+                                    long uId = uIdLong != null ? uIdLong : (uIdInt != null ? uIdInt : 0L);
+                                    map.put("userId", uId);
+                                    map.put("userName", snap.child("userName").getValue(String.class));
+                                    map.put("userEmail", snap.child("userEmail").getValue(String.class));
+                                    map.put("fullNameOnDoc", snap.child("fullNameOnDoc").getValue(String.class));
+                                    map.put("docType", snap.child("docType").getValue(String.class));
+                                    map.put("docNumber", snap.child("docNumber").getValue(String.class));
+                                }
+
+                                Object uIdObj = map.get("userId");
+                                int uId = 0;
+                                if (uIdObj instanceof Number) {
+                                    uId = ((Number) uIdObj).intValue();
+                                }
+                                if (uId > 0) {
+                                    requests.add(map);
+                                }
+                            } catch (Exception e) {
+                                android.util.Log.e("AdminActivity", "Error parsing request snapshot: " + e.getMessage());
+                            }
                         }
                         if (requests.isEmpty()) {
-                            Toasty.info(AdminActivity.this, "Aucune demande de certification en attente", Toasty.LENGTH_SHORT).show();
+                            Toasty.info(AdminActivity.this, getString(R.string.empty_certification_requests), Toast.LENGTH_SHORT).show();
                         } else {
                             showCertificationReviewDialog(requests);
                         }
@@ -1256,7 +1287,7 @@ public class AdminActivity extends AppCompatActivity {
 
                     @Override
                     public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) {
-                        Toasty.error(AdminActivity.this, "Erreur de chargement des demandes", Toast.LENGTH_SHORT).show();
+                        Toasty.error(AdminActivity.this, getString(R.string.admin_cert_loading_error_format, error.getMessage()), Toast.LENGTH_SHORT).show();
                     }
                 });
     }
@@ -1266,12 +1297,14 @@ public class AdminActivity extends AppCompatActivity {
         List<User> verifiedUsers = new ArrayList<>();
         for (User u : allUsers) {
             if (u.isVerified()) {
-                verifiedUsers.add(u);
+                if (!userRepository.isSuperAdmin(u.getId()) && u.getId() != 1 && !userRepository.isPrimarySuperAdmin(u.getId()) && !u.isFondateur()) {
+                    verifiedUsers.add(u);
+                }
             }
         }
 
         if (verifiedUsers.isEmpty()) {
-            Toasty.info(this, "Aucun utilisateur certifié (badge bleu) actuellement", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.admin_toast_no_verified_users), Toast.LENGTH_SHORT).show();
             return;
         }
 
@@ -1283,18 +1316,22 @@ public class AdminActivity extends AppCompatActivity {
 
         SessionManager sm = new SessionManager(this);
         new AlertDialog.Builder(this)
-                .setTitle("Utilisateurs certifiés (" + verifiedUsers.size() + ")")
+                .setTitle(getString(R.string.admin_verified_users_title_format, verifiedUsers.size()))
                 .setItems(names, (dialog, which) -> {
                     User target = verifiedUsers.get(which);
                     new AlertDialog.Builder(this)
-                            .setTitle("Retirer le badge bleu ⚠️")
-                            .setMessage("Voulez-vous vraiment retirer le badge bleu de certification à " + target.getName() + " ?")
-                            .setPositiveButton("Retirer le badge", (d, w) -> {
+                            .setTitle(getString(R.string.admin_revoke_blue_badge_title))
+                            .setMessage(getString(R.string.admin_cert_revoke_message_format, target.getName()))
+                            .setPositiveButton(getString(R.string.admin_btn_revoke_badge), (d, w) -> {
+                                if (userRepository.isPrimarySuperAdmin(target.getId()) || target.isFondateur() || target.getId() == 1) {
+                                    Toasty.error(AdminActivity.this, getString(R.string.toast_cannot_revoke_primary_certification), Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
                                 userRepository.setUserVerified(target.getId(), false);
                                 notificationRepository.addNotification(target.getId(), sm.getUserId(), "CERTIFICATION_REVOKED", "USER", target.getId(), "Votre badge bleu de certification a été retiré par un administrateur.");
-                                Toasty.success(AdminActivity.this, "Badge bleu retiré pour " + target.getName(), Toasty.LENGTH_SHORT).show();
+                                Toasty.success(AdminActivity.this, getString(R.string.admin_toast_badge_revoked_format, target.getName()), Toast.LENGTH_SHORT).show();
                             })
-                            .setNegativeButton("Annuler", null)
+                            .setNegativeButton(getString(R.string.cancel), null)
                             .show();
                 })
                 .show();

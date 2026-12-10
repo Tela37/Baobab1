@@ -1,6 +1,5 @@
 package td.teladoum.baobab.activities;
 
-import android.app.DatePickerDialog;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
@@ -15,6 +14,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.view.WindowCompat;
@@ -74,27 +74,33 @@ public class CreateProfileActivity extends AppCompatActivity {
                 }
             });
 
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.crop_activity_title);
+                        options.aspectRatioX = 1;
+                        options.aspectRatioY = 1;
+                        options.fixAspectRatio = true;
+                        imagePickerLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
+    /**
+     * Point d'entrée de l'activité de création de profil : récupération des données
+     * de l'intent et initialisation des vues.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_create_profile);
 
         // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -103,17 +109,7 @@ public class CreateProfileActivity extends AppCompatActivity {
             controller.setAppearanceLightNavigationBars(true);
         }
 
-        View rootView = findViewById(android.R.id.content);
-        if (rootView != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(rootView, (v, insets) -> {
-                androidx.core.graphics.Insets statusBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBars.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBars.top, 0, bottomInset);
-                return insets;
-            });
-        }
+
 
         Toolbar toolbar = findViewById(R.id.toolbarCreateProfile);
         setSupportActionBar(toolbar);
@@ -167,40 +163,59 @@ public class CreateProfileActivity extends AppCompatActivity {
         imgCreateProfileAvatar.setOnClickListener(v -> launchImageCropper());
         etDob.setOnClickListener(v -> showDatePicker());
         btnSubmitProfile.setOnClickListener(v -> submitProfile());
+
+        checkExistingProfileOnFirebase();
     }
 
+    /**
+     * Lance la sélection et le rognage de la photo de profil initiale.
+     */
     private void launchImageCropper() {
-        CropImageOptions options = new CropImageOptions();
-        options.imageSourceIncludeGallery = true;
-        options.imageSourceIncludeCamera = true;
-        options.guidelines = CropImageView.Guidelines.ON;
-        options.activityTitle = "Recadrer";
-        options.cropMenuCropButtonTitle = "Valider";
-        options.activityMenuIconColor = android.graphics.Color.WHITE;
-        options.toolbarColor = android.graphics.Color.parseColor("#2196F3");
-        options.toolbarTitleColor = android.graphics.Color.WHITE;
-        options.toolbarBackButtonColor = android.graphics.Color.WHITE;
-        options.toolbarTintColor = android.graphics.Color.WHITE;
-        imagePickerLauncher.launch(new CropImageContractOptions(null, options));
+        Intent intent = new Intent(Intent.ACTION_PICK);
+        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+        directGalleryLauncher.launch(intent);
     }
 
+    /**
+     * Affiche un sélecteur de date (MaterialDatePicker) pour la date de naissance.
+     */
     private void showDatePicker() {
-        final Calendar calendar = Calendar.getInstance();
-        int year = calendar.get(Calendar.YEAR);
-        int month = calendar.get(Calendar.MONTH);
-        int day = calendar.get(Calendar.DAY_OF_MONTH);
+        long initialSelection = com.google.android.material.datepicker.MaterialDatePicker.todayInUtcMilliseconds();
+        String currentText = etDob.getText().toString().trim();
+        if (!currentText.isEmpty()) {
+            try {
+                java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("dd/MM/yyyy", java.util.Locale.getDefault());
+                sdf.setTimeZone(java.util.TimeZone.getTimeZone("UTC"));
+                java.util.Date date = sdf.parse(currentText);
+                if (date != null) {
+                    initialSelection = date.getTime();
+                }
+            } catch (Exception e) {
+                android.util.Log.e("CreateProfileActivity", "Error parsing date", e);
+            }
+        }
 
-        DatePickerDialog datePickerDialog = new DatePickerDialog(
-                this,
-                (view, year1, month1, dayOfMonth) -> {
-                    String selectedDate = String.format(java.util.Locale.getDefault(), "%02d/%02d/%04d", dayOfMonth, month1 + 1, year1);
-                    etDob.setText(selectedDate);
-                },
-                year, month, day
-        );
-        datePickerDialog.show();
+        com.google.android.material.datepicker.MaterialDatePicker<Long> materialDatePicker = com.google.android.material.datepicker.MaterialDatePicker.Builder.datePicker()
+                .setTitleText(getString(R.string.label_birth_date))
+                .setSelection(initialSelection)
+                .build();
+
+        materialDatePicker.addOnPositiveButtonClickListener(selection -> {
+            Calendar calendar = Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"));
+            calendar.setTimeInMillis(selection);
+            int day = calendar.get(Calendar.DAY_OF_MONTH);
+            int month = calendar.get(Calendar.MONTH);
+            int year = calendar.get(Calendar.YEAR);
+            String selectedDate = String.format(java.util.Locale.getDefault(), "%02d/%02d/%04d", day, month + 1, year);
+            etDob.setText(selectedDate);
+        });
+
+        materialDatePicker.show(getSupportFragmentManager(), "MATERIAL_DATE_PICKER");
     }
 
+    /**
+     * Valide les informations saisies par l'utilisateur (nom, prénom, etc.) et initie la création du profil.
+     */
     private void submitProfile() {
         String lastName = etLastName.getText().toString().trim();
         String firstName = etFirstName.getText().toString().trim();
@@ -209,10 +224,15 @@ public class CreateProfileActivity extends AppCompatActivity {
         String bio = etBio.getText().toString().trim();
         String relationshipStatus = etRelationshipStatus.getText().toString().trim();
         String telephone = etTelephone.getText().toString().trim();
-        String gender = spinnerGender.getSelectedItem() != null ? spinnerGender.getSelectedItem().toString() : "Masculin";
+        String gender = spinnerGender.getSelectedItem() != null ? spinnerGender.getSelectedItem().toString() : "";
         String neighborhood = etNeighborhood.getText().toString().trim();
         String city = etCity.getText().toString().trim();
         String country = etCountry.getText().toString().trim();
+
+        if (spinnerGender.getSelectedItemPosition() == 0 || gender.isEmpty() || gender.contains("Choisir") || gender.contains("Select") || gender.contains("اختر") || gender.contains("选择")) {
+            Toasty.warning(this, getString(R.string.toast_select_gender), Toasty.LENGTH_SHORT).show();
+            return;
+        }
 
         if (lastName.isEmpty()) {
             etLastName.setError(getString(R.string.error_name_required));
@@ -224,8 +244,15 @@ public class CreateProfileActivity extends AppCompatActivity {
             return;
         }
 
+        View view = getCurrentFocus();
+        if (view != null) {
+            android.view.inputmethod.InputMethodManager imm = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        }
+
         if (btnSubmitProfile != null) btnSubmitProfile.setVisibility(View.GONE);
         if (progressBarCreateProfile != null) progressBarCreateProfile.setVisibility(View.VISIBLE);
+        setFieldsInteractable(false);
 
         String savedImagePath = null;
         String pwdToSave = userPassword != null ? userPassword : PasswordUtils.hashPassword("123456");
@@ -242,6 +269,9 @@ public class CreateProfileActivity extends AppCompatActivity {
         finalizeProfileCreation(firstName, lastName, userEmail, null, dob, neighborhood, city, country, savedImagePath, profession, relationshipStatus, gender, telephone, bio);
     }
 
+    /**
+     * Enregistre le nouveau profil dans Firebase Auth, Firestore et la base de données locale.
+     */
     private void finalizeProfileCreation(String firstName, String lastName, String userEmail, String pwdToSave,
                                        String dob, String neighborhood, String city, String country,
                                        String imagePath, String profession, String relationshipStatus,
@@ -251,38 +281,147 @@ public class CreateProfileActivity extends AppCompatActivity {
         if (firebaseUser != null) {
             firebaseUid = firebaseUser.getUid();
         }
+        final String finalFirebaseUid = firebaseUid;
 
-        boolean created = userRepository.insertFullUser(
+        User user = new User();
+        int generatedId = Math.abs((userEmail != null ? userEmail.toLowerCase().hashCode() : (int) System.currentTimeMillis()));
+        user.setId(generatedId);
+        String fullName = ((lastName != null ? lastName : "") + " " + (firstName != null ? firstName : "")).trim();
+        user.setName(fullName.isEmpty() ? getString(R.string.default_user_name) : fullName);
+        user.setFirstName(firstName);
+        user.setLastName(lastName);
+        user.setEmail(userEmail);
+        user.setFirebaseUid(finalFirebaseUid);
+        user.setDob(dob);
+        user.setNeighborhood(neighborhood);
+        user.setCity(city);
+        user.setCountry(country);
+        user.setProfileImage(imagePath);
+        user.setProfession(profession);
+        user.setRelationshipStatus(relationshipStatus);
+        user.setGender(gender);
+        user.setPhone(telephone);
+        user.setBio(bio);
+
+        userRepository.insertFullUser(
                 firstName, lastName, userEmail, null, dob, neighborhood, city, country,
-                imagePath, profession, relationshipStatus, gender, telephone, bio, firebaseUid
+                imagePath, profession, relationshipStatus, gender, telephone, bio, finalFirebaseUid
         );
 
-        if (!created && userRepository.emailExists(userEmail)) {
-            User existing = userRepository.getUserByEmail(userEmail);
-            if (existing != null) {
-                userRepository.updateUserProfile(
-                        existing.getId(), firstName, lastName, dob, neighborhood, city, country,
-                        imagePath, profession, relationshipStatus, gender, telephone, bio
-                );
+        try {
+            td.teladoum.baobab.firebase.FirebaseHelper.getInstance().syncUserToRealtimeDbWithListener(
+                    user,
+                    aVoid -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        sessionManager.createSession(
+                                user.getId(),
+                                user.getName(),
+                                userEmail,
+                                imagePath,
+                                finalFirebaseUid
+                        );
+                        sessionManager.setProfileCreated(true);
+                        Toasty.success(this, getString(R.string.toast_profile_created), Toast.LENGTH_SHORT).show();
+                        startActivity(new Intent(CreateProfileActivity.this, AcceuilActivity.class));
+                        finish();
+                    },
+                    e -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        if (progressBarCreateProfile != null) progressBarCreateProfile.setVisibility(View.GONE);
+                        setFieldsInteractable(true);
+                        if (btnSubmitProfile != null) btnSubmitProfile.setVisibility(View.VISIBLE);
+                        Toasty.error(this, getString(R.string.toast_cloud_save_error, e.getMessage() != null ? e.getMessage() : getString(R.string.toast_error)), Toast.LENGTH_SHORT).show();
+                    }
+            );
+        } catch (Exception e) {
+            if (!isFinishing() && !isDestroyed()) {
+                if (progressBarCreateProfile != null) progressBarCreateProfile.setVisibility(View.GONE);
+                setFieldsInteractable(true);
+                if (btnSubmitProfile != null) btnSubmitProfile.setVisibility(View.VISIBLE);
+                Toasty.error(this, "Erreur d'enregistrement cloud : " + (e.getMessage() != null ? e.getMessage() : "Permission refusée ou erreur réseau"), Toast.LENGTH_LONG).show();
             }
         }
+    }
 
-        User u = userRepository.getUserByEmail(userEmail);
-        if (u != null) {
-            sessionManager.createSession(
-                    u.getId(),
-                    (lastName + " " + firstName).trim(),
-                    userEmail,
-                    imagePath
-            );
-            Toasty.success(this, getString(R.string.toast_profile_created), Toast.LENGTH_SHORT).show();
-            startActivity(new Intent(CreateProfileActivity.this, AcceuilActivity.class));
-            finish();
-        } else {
-            if (progressBarCreateProfile != null) progressBarCreateProfile.setVisibility(View.GONE);
-            if (btnSubmitProfile != null) btnSubmitProfile.setVisibility(View.VISIBLE);
-            Toasty.error(this, "Erreur de création de profil. Veuillez réessayer.", Toast.LENGTH_SHORT).show();
+    /**
+     * Active ou désactive l'interactivité des champs lors du chargement ou de la soumission.
+     */
+    private void setFieldsInteractable(boolean interactable) {
+        if (etLastName != null) {
+            etLastName.setFocusable(interactable);
+            etLastName.setFocusableInTouchMode(interactable);
+            etLastName.setClickable(interactable);
         }
+        if (etFirstName != null) {
+            etFirstName.setFocusable(interactable);
+            etFirstName.setFocusableInTouchMode(interactable);
+            etFirstName.setClickable(interactable);
+        }
+        if (etDob != null) etDob.setEnabled(interactable);
+        if (etProfession != null) {
+            etProfession.setFocusable(interactable);
+            etProfession.setFocusableInTouchMode(interactable);
+            etProfession.setClickable(interactable);
+        }
+        if (etBio != null) {
+            etBio.setFocusable(interactable);
+            etBio.setFocusableInTouchMode(interactable);
+            etBio.setClickable(interactable);
+        }
+        if (etRelationshipStatus != null) {
+            etRelationshipStatus.setFocusable(interactable);
+            etRelationshipStatus.setFocusableInTouchMode(interactable);
+            etRelationshipStatus.setClickable(interactable);
+        }
+        if (etTelephone != null) {
+            etTelephone.setFocusable(interactable);
+            etTelephone.setFocusableInTouchMode(interactable);
+            etTelephone.setClickable(interactable);
+        }
+        if (etNeighborhood != null) {
+            etNeighborhood.setFocusable(interactable);
+            etNeighborhood.setFocusableInTouchMode(interactable);
+            etNeighborhood.setClickable(interactable);
+        }
+        if (etCity != null) {
+            etCity.setFocusable(interactable);
+            etCity.setFocusableInTouchMode(interactable);
+            etCity.setClickable(interactable);
+        }
+        if (etCountry != null) {
+            etCountry.setFocusable(interactable);
+            etCountry.setFocusableInTouchMode(interactable);
+            etCountry.setClickable(interactable);
+        }
+        if (spinnerGender != null) spinnerGender.setEnabled(interactable);
+        if (imgCreateProfileAvatar != null) imgCreateProfileAvatar.setEnabled(interactable);
+    }
+
+    /**
+     * Vérifie si un profil existe déjà sur Firebase pour cet utilisateur afin d'éviter les doublons.
+     */
+    private void checkExistingProfileOnFirebase() {
+        FirebaseUser fbUser = FirebaseAuth.getInstance().getCurrentUser();
+        int userId = sessionManager.getUserId();
+
+        if (fbUser == null && userId <= 0) return;
+
+        String lookupKey = fbUser != null ? fbUser.getUid() : String.valueOf(userId);
+        com.google.firebase.database.DatabaseReference userRef = td.teladoum.baobab.firebase.FirebaseHelper.getInstance().getRealtimeDb().getReference("users").child(lookupKey);
+
+        userRef.addListenerForSingleValueEvent(new com.google.firebase.database.ValueEventListener() {
+            @Override
+            public void onDataChange(@NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                if (isFinishing() || isDestroyed()) return;
+                if (snapshot.exists() && snapshot.child("first_name").getValue() != null && snapshot.child("last_name").getValue() != null) {
+                    sessionManager.setProfileCreated(true);
+                    startActivity(new Intent(CreateProfileActivity.this, AcceuilActivity.class));
+                    finish();
+                }
+            }
+
+            @Override
+            public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) {}
+        });
     }
 }
-

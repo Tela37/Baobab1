@@ -15,9 +15,9 @@ import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
-import td.teladoum.baobab.helpers.DialogUtils;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.content.ContextCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -32,6 +32,7 @@ import java.util.Locale;
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.adapters.CommentAdapter;
+import td.teladoum.baobab.helpers.DialogUtils;
 import td.teladoum.baobab.models.Comment;
 import td.teladoum.baobab.models.Post;
 import td.teladoum.baobab.models.User;
@@ -50,7 +51,7 @@ public class CommenterActivity extends AppCompatActivity {
 
     private ImageView imgPostAuthorAvatar, imgPostImage;
     private TextView tvPostAuthorName, tvPostTime, tvPostContent;
-    private Button btnLikePost, btnSharePost, btnReportPost;
+    private Button btnLikePost, btnCommentCount, btnSharePost, btnReportPost;
 
     private RecyclerView rvComments;
     private LinearLayout layoutReplyingTo;
@@ -80,39 +81,32 @@ public class CommenterActivity extends AppCompatActivity {
     private ImageButton ibCancelCommentImage;
     private Uri selectedCommentImageUri = null;
 
-    private final ActivityResultLauncher<String> commentImagePickerLauncher =
-            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) {
-                    selectedCommentImageUri = uri;
-                    if (layoutCommentImagePreview != null) layoutCommentImagePreview.setVisibility(View.VISIBLE);
-                    if (imgCommentImagePreview != null) {
-                        ImageUtils.loadFullImage(this, uri.toString(), imgCommentImagePreview);
+    private final ActivityResultLauncher<Intent> commentGalleryLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        selectedCommentImageUri = uri;
+                        if (layoutCommentImagePreview != null) layoutCommentImagePreview.setVisibility(View.VISIBLE);
+                        if (imgCommentImagePreview != null) {
+                            ImageUtils.loadFullImage(this, uri.toString(), imgCommentImagePreview);
+                        }
+                        Toasty.info(this, getString(R.string.comment_image_attached_toast), Toasty.LENGTH_SHORT).show();
                     }
-                    Toasty.info(this, "Image jointe au commentaire 📷", Toasty.LENGTH_SHORT).show();
                 }
             });
 
+    /**
+     * Point d'entrée de l'activité des commentaires : récupération de l'ID du post
+     * depuis l'intent et initialisation de l'interface.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_commenter);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -158,6 +152,10 @@ public class CommenterActivity extends AppCompatActivity {
         ibCancelReply.setOnClickListener(v -> cancelReplyMode());
     }
 
+    /**
+     * Initialise et lie les vues graphiques de l'activité des commentaires
+     * (détails de la publication, champ de saisie, bouton d'envoi et liste des commentaires).
+     */
     private void initViews() {
         imgPostAuthorAvatar = findViewById(R.id.imgPostAuthorAvatar);
         tvPostAuthorName = findViewById(R.id.tvPostAuthorName);
@@ -165,8 +163,16 @@ public class CommenterActivity extends AppCompatActivity {
         tvPostContent = findViewById(R.id.tvPostContent);
         imgPostImage = findViewById(R.id.imgPostImage);
         btnLikePost = findViewById(R.id.btnLikePost);
+        btnCommentCount = findViewById(R.id.btnCommentCount);
         btnSharePost = findViewById(R.id.btnSharePost);
         btnReportPost = findViewById(R.id.btnReportPost);
+        if (btnCommentCount != null) {
+            btnCommentCount.setOnClickListener(v -> {
+                if (etCommentInput != null) {
+                    etCommentInput.requestFocus();
+                }
+            });
+        }
 
         rvComments = findViewById(R.id.rvComments);
         layoutReplyingTo = findViewById(R.id.layoutReplyingTo);
@@ -174,6 +180,9 @@ public class CommenterActivity extends AppCompatActivity {
         ibCancelReply = findViewById(R.id.ibCancelReply);
 
         etCommentInput = findViewById(R.id.etCommentInput);
+        if (etCommentInput != null) {
+            etCommentInput.addTextChangedListener(new td.teladoum.baobab.utils.CapitalizeTextWatcher(etCommentInput));
+        }
         btnSendComment = findViewById(R.id.btnSendComment);
 
         ibAttachImage = findViewById(R.id.ibAttachImage);
@@ -182,7 +191,11 @@ public class CommenterActivity extends AppCompatActivity {
         ibCancelCommentImage = findViewById(R.id.ibCancelCommentImage);
 
         if (ibAttachImage != null) {
-            ibAttachImage.setOnClickListener(v -> commentImagePickerLauncher.launch("image/*"));
+            ibAttachImage.setOnClickListener(v -> {
+                Intent intent = new Intent(Intent.ACTION_PICK);
+                intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+                commentGalleryLauncher.launch(intent);
+            });
         }
         if (ibCancelCommentImage != null) {
             ibCancelCommentImage.setOnClickListener(v -> {
@@ -192,10 +205,14 @@ public class CommenterActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Configure le RecyclerView pour afficher les commentaires et les réponses
+     * avec gestion des likes et des réponses imbriquées.
+     */
     private void setupRecyclerView() {
         rvComments.setLayoutManager(new LinearLayoutManager(this));
         rvComments.setHasFixedSize(true);
-        commentAdapter = new CommentAdapter(commentList, new CommentAdapter.OnCommentClickListener() {
+        commentAdapter = new CommentAdapter(commentList, currentUserId, new CommentAdapter.OnCommentClickListener() {
             @Override
             public void onReplyClick(Comment comment) {
                 setReplyMode(comment);
@@ -215,29 +232,34 @@ public class CommenterActivity extends AppCompatActivity {
 
             @Override
             public void onUserClick(Comment comment) {
-                td.teladoum.baobab.utils.NavigationHelper.openUserProfile(CommenterActivity.this, comment.getUserId());
+                Intent intent = new Intent(CommenterActivity.this, UserPageActivity.class);
+                intent.putExtra("user_id", comment.getUserId());
+                startActivity(intent);
             }
 
             @Override
             public void onReportClick(Comment comment) {
                 new AlertDialog.Builder(CommenterActivity.this)
-                        .setTitle("Signaler le commentaire 🚩")
-                        .setMessage("Voulez-vous signaler ce commentaire comme inapproprié ou hors sujet ?")
-                        .setPositiveButton("Signaler", (dialog, which) -> {
+                        .setTitle(R.string.dialog_title_report_comment)
+                        .setMessage(R.string.dialog_msg_report_comment)
+                        .setPositiveButton(R.string.btn_report, (dialog, which) -> {
                             boolean reported = commentRepository.reportComment(comment.getId(), currentUserId);
                             if (reported) {
-                                Toasty.success(CommenterActivity.this, "Commentaire signalé", Toasty.LENGTH_SHORT).show();
+                                Toasty.success(CommenterActivity.this, getString(R.string.comment_reported_success_toast), Toasty.LENGTH_SHORT).show();
                             } else {
-                                Toasty.warning(CommenterActivity.this, "Erreur lors du signalement", Toasty.LENGTH_SHORT).show();
+                                Toasty.warning(CommenterActivity.this, getString(R.string.toast_report_error), Toasty.LENGTH_SHORT).show();
                             }
                         })
-                        .setNegativeButton("Annuler", null)
+                        .setNegativeButton(android.R.string.cancel, null)
                         .show();
             }
         });
         rvComments.setAdapter(commentAdapter);
     }
 
+    /**
+     * Charge les détails complets de la publication parente (auteur, texte, médias, likes).
+     */
     private void loadPostDetails() {
         List<Post> posts = postRepository.getAllPosts(currentUserId);
         for (Post p : posts) {
@@ -253,13 +275,15 @@ public class CommenterActivity extends AppCompatActivity {
             return;
         }
 
-        tvPostAuthorName.setText(currentPost.getAuthorName() != null ? currentPost.getAuthorName() : "Utilisateur");
+        tvPostAuthorName.setText(currentPost.getAuthorName() != null ? currentPost.getAuthorName() : getString(R.string.default_user));
         tvPostTime.setText(formatTime(currentPost.getCreatedAt()));
 
         ImageUtils.loadProfileImage(this, currentPost.getAuthorProfileImage(), imgPostAuthorAvatar);
 
         View.OnClickListener postAuthorClickListener = v -> {
-            td.teladoum.baobab.utils.NavigationHelper.openUserProfile(CommenterActivity.this, currentPost.getUserId());
+            Intent intent = new Intent(CommenterActivity.this, UserPageActivity.class);
+            intent.putExtra("user_id", currentPost.getUserId());
+            startActivity(intent);
         };
         imgPostAuthorAvatar.setOnClickListener(postAuthorClickListener);
         tvPostAuthorName.setOnClickListener(postAuthorClickListener);
@@ -274,7 +298,7 @@ public class CommenterActivity extends AppCompatActivity {
         if (currentPost.getImagePath() != null && !currentPost.getImagePath().trim().isEmpty()) {
             imgPostImage.setVisibility(View.VISIBLE);
             ImageUtils.loadFullImage(this, currentPost.getImagePath(), imgPostImage);
-            imgPostImage.setOnClickListener(v -> showImagePreviewDialog(currentPost.getImagePath()));
+            imgPostImage.setOnClickListener(v -> showImagePreviewDialog(currentPost));
         } else {
             imgPostImage.setVisibility(View.GONE);
             imgPostImage.setOnClickListener(null);
@@ -283,6 +307,9 @@ public class CommenterActivity extends AppCompatActivity {
         updateLikeButtonState();
     }
 
+    /**
+     * Met à jour l'état et le compteur du bouton "J'aime" / réactions du post.
+     */
     private void updateLikeButtonState() {
         if (currentPost != null) {
             String reaction = currentPost.getUserReactionType();
@@ -291,19 +318,19 @@ public class CommenterActivity extends AppCompatActivity {
                 btnLikePost.setTextColor(Color.RED);
             } else if ("HAHA".equalsIgnoreCase(reaction)) {
                 btnLikePost.setText("😆 Haha (" + currentPost.getLikesCount() + ")");
-                btnLikePost.setTextColor(Color.parseColor("#FF9800"));
+                btnLikePost.setTextColor(ContextCompat.getColor(this, R.color.color_orange_reaction));
             } else if ("WOW".equalsIgnoreCase(reaction)) {
                 btnLikePost.setText("😮 Wouah (" + currentPost.getLikesCount() + ")");
-                btnLikePost.setTextColor(Color.parseColor("#2196F3"));
+                btnLikePost.setTextColor(ContextCompat.getColor(this, R.color.text_color_bleu));
             } else if ("SAD".equalsIgnoreCase(reaction)) {
                 btnLikePost.setText("😢 Triste (" + currentPost.getLikesCount() + ")");
-                btnLikePost.setTextColor(Color.parseColor("#9C27B0"));
+                btnLikePost.setTextColor(ContextCompat.getColor(this, R.color.color_purple_reaction));
             } else if ("ANGRY".equalsIgnoreCase(reaction)) {
                 btnLikePost.setText("😡 En colère (" + currentPost.getLikesCount() + ")");
                 btnLikePost.setTextColor(Color.RED);
             } else if ("LIKE".equalsIgnoreCase(reaction) || currentPost.isLikedByCurrentUser()) {
                 btnLikePost.setText("👍 J'aime (" + currentPost.getLikesCount() + ")");
-                btnLikePost.setTextColor(Color.parseColor("#2196F3"));
+                btnLikePost.setTextColor(ContextCompat.getColor(this, R.color.text_color_bleu));
             } else {
                 btnLikePost.setText("🤍 J'aime (" + currentPost.getLikesCount() + ")");
                 btnLikePost.setTextColor(Color.GRAY);
@@ -311,21 +338,24 @@ public class CommenterActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Affiche le popup de sélection des réactions émojis pour la publication.
+     */
     private void showReactionPopup() {
         if (currentPost == null) return;
 
         String[] reactions = new String[]{
-                "👍 J'aime",
-                "❤️ J'adore",
-                "😆 Haha",
-                "😮 Wouah",
-                "😢 Triste",
-                "😡 En colère",
-                "❌ Retirer ma réaction"
+                getString(R.string.adapter_reaction_like),
+                getString(R.string.adapter_reaction_love),
+                getString(R.string.adapter_reaction_haha),
+                getString(R.string.adapter_reaction_wow),
+                getString(R.string.adapter_reaction_sad),
+                getString(R.string.adapter_reaction_angry),
+                getString(R.string.reaction_remove)
         };
 
         new AlertDialog.Builder(this)
-                .setTitle("Réagir à la publication")
+                .setTitle(getString(R.string.dialog_title_react_to_post))
                 .setItems(reactions, (dialog, which) -> {
                     String selectedType = null;
                     switch (which) {
@@ -342,6 +372,9 @@ public class CommenterActivity extends AppCompatActivity {
                 .show();
     }
 
+    /**
+     * Applique ou met à jour la réaction émoji sélectionnée sur la publication.
+     */
     private void applyReaction(String reactionType) {
         if (currentPost == null) return;
         if (reactionType == null) {
@@ -357,6 +390,140 @@ public class CommenterActivity extends AppCompatActivity {
             currentPost.setUserReactionType(reactionType);
         }
         loadPostDetails();
+    }
+
+    /**
+     * Affiche un aperçu plein écran de l'image de la publication.
+     */
+    private void showImagePreviewDialog(Post post) {
+        if (post == null || post.getImagePath() == null || post.getImagePath().trim().isEmpty())
+            return;
+
+        View dialogView = android.view.LayoutInflater.from(this).inflate(R.layout.dialog_image_preview, null);
+        ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
+        ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
+        ImageButton ibShare = dialogView.findViewById(R.id.ibSharePreview);
+        ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);
+        if (ibClose != null) ibClose.bringToFront();
+        if (ibShare != null) {
+            ibShare.bringToFront();
+            ibShare.setOnClickListener(v -> {
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                shareIntent.putExtra(Intent.EXTRA_TEXT, "Regarde cette image sur BaobabTD : " + post.getImagePath());
+                startActivity(Intent.createChooser(shareIntent, getString(R.string.share_via)));
+            });
+        }
+        if (ibDownload != null) {
+            ibDownload.bringToFront();
+            ibDownload.setOnClickListener(v -> ImageUtils.downloadImageToGallery(this, post.getImagePath()));
+        }
+
+        View layoutPreviewBottom = dialogView.findViewById(R.id.layoutPreviewBottom);
+        TextView tvPreviewAuthorName = dialogView.findViewById(R.id.tvPreviewAuthorName);
+        TextView tvPreviewStats = dialogView.findViewById(R.id.tvPreviewStats);
+        TextView tvPreviewReaction = dialogView.findViewById(R.id.tvPreviewReaction);
+
+        View layoutPreviewPostActions = dialogView.findViewById(R.id.layoutPreviewPostActions);
+        if (layoutPreviewPostActions != null) layoutPreviewPostActions.setVisibility(View.VISIBLE);
+
+        Button btnLikePreview = dialogView.findViewById(R.id.btnLikePreview);
+        Button btnCommentPreview = dialogView.findViewById(R.id.btnCommentPreview);
+        Button btnSharePreviewAction = dialogView.findViewById(R.id.btnSharePreviewAction);
+
+        if (btnLikePreview != null) {
+            btnLikePreview.setText(post.isLikedByCurrentUser() ? getString(R.string.btn_liked) : getString(R.string.btn_like_action));
+            btnLikePreview.setOnClickListener(v -> {
+                postRepository.toggleLikePost(post.getId(), currentUserId);
+                Toasty.success(this, getString(R.string.toast_reaction_updated), android.widget.Toast.LENGTH_SHORT).show();
+                loadPostDetails();
+            });
+        }
+
+        if (btnSharePreviewAction != null) {
+            btnSharePreviewAction.setOnClickListener(v -> {
+                postRepository.recordPostShare(post.getId(), currentUserId);
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                shareIntent.putExtra(Intent.EXTRA_TEXT, getString(R.string.share_post_text_format, post.getAuthorName(), post.getContent() != null ? post.getContent() : ""));
+                startActivity(Intent.createChooser(shareIntent, getString(R.string.share_via)));
+            });
+        }
+
+        java.util.List<String> imageList = post.getImageList();
+        String previewImagePath = !imageList.isEmpty() ? imageList.get(0) : post.getImagePath();
+        ImageUtils.loadFullImage(this, previewImagePath, imgEnlarged);
+        if (imgEnlarged != null) {
+            ImageUtils.enablePinchToZoom(imgEnlarged);
+        }
+
+        if (layoutPreviewBottom != null) {
+            layoutPreviewBottom.setVisibility(View.VISIBLE);
+
+            if (tvPreviewAuthorName != null) {
+                if (post.getAuthorName() != null && !post.getAuthorName().isEmpty()) {
+                    tvPreviewAuthorName.setVisibility(View.VISIBLE);
+                    tvPreviewAuthorName.setText(post.getAuthorName());
+                } else {
+                    tvPreviewAuthorName.setVisibility(View.GONE);
+                }
+            }
+
+            if (tvPreviewStats != null) {
+                String stats = "👍 " + post.getLikesCount() + "    💬 " + post.getCommentsCount() + "    ↪️ " + post.getSharesCount();
+                tvPreviewStats.setText(stats);
+            }
+
+            if (tvPreviewReaction != null) {
+                String reaction = post.getUserReactionType();
+                String emoji = null;
+                int tintColor = ContextCompat.getColor(this, R.color.text_color_bleu);
+
+                if ("LOVE".equalsIgnoreCase(reaction)) {
+                    emoji = "❤️";
+                    tintColor = android.graphics.Color.RED;
+                } else if ("HAHA".equalsIgnoreCase(reaction)) {
+                    emoji = "😆";
+                    tintColor = ContextCompat.getColor(this, R.color.color_orange_reaction);
+                } else if ("WOW".equalsIgnoreCase(reaction)) {
+                    emoji = "😮";
+                    tintColor = ContextCompat.getColor(this, R.color.text_color_bleu);
+                } else if ("SAD".equalsIgnoreCase(reaction)) {
+                    emoji = "😢";
+                    tintColor = ContextCompat.getColor(this, R.color.color_purple_reaction);
+                } else if ("ANGRY".equalsIgnoreCase(reaction)) {
+                    emoji = "😡";
+                    tintColor = android.graphics.Color.RED;
+                } else if ("LIKE".equalsIgnoreCase(reaction) || post.isLikedByCurrentUser()) {
+                    emoji = "👍";
+                    tintColor = ContextCompat.getColor(this, R.color.text_color_bleu);
+                }
+
+                if (emoji != null) {
+                    tvPreviewReaction.setVisibility(View.VISIBLE);
+                    tvPreviewReaction.setText(emoji);
+                    tvPreviewReaction.setBackgroundTintList(android.content.res.ColorStateList.valueOf(tintColor));
+                } else {
+                    tvPreviewReaction.setVisibility(View.GONE);
+                }
+            }
+        }
+
+        AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                .setView(dialogView)
+                .create();
+
+        if (ibClose != null) {
+            ibClose.bringToFront();
+            ibClose.setOnClickListener(v -> DialogUtils.safeDismiss(dialog));
+        }
+
+        if (btnCommentPreview != null) {
+            btnCommentPreview.setText(getString(R.string.btn_comment_count, post.getCommentsCount()));
+            btnCommentPreview.setOnClickListener(v -> DialogUtils.safeDismiss(dialog));
+        }
+
+        dialog.show();
     }
 
     private void showImagePreviewDialog(String imagePath) {
@@ -392,19 +559,28 @@ public class CommenterActivity extends AppCompatActivity {
         dialog.show();
     }
 
+    /**
+     * Charge et synchronise les commentaires de la publication depuis la base de données.
+     */
     private void loadComments() {
         List<Comment> newComments = commentRepository.getCommentsForPost(postId, currentUserId);
         commentAdapter.updateComments(newComments);
+        if (btnCommentCount != null) {
+            btnCommentCount.setText("💬 " + newComments.size());
+        }
 
         commentRepository.loadCommentsFromCloud(postId, () -> {
             List<Comment> cloudComments = commentRepository.getCommentsForPost(postId, currentUserId);
             commentAdapter.updateComments(cloudComments);
+            if (btnCommentCount != null) {
+                btnCommentCount.setText("💬 " + cloudComments.size());
+            }
         });
     }
 
     private void setReplyMode(Comment comment) {
         replyingToCommentId = comment.getId();
-        tvReplyingToUser.setText("En réponse à " + comment.getAuthorName() + "...");
+        tvReplyingToUser.setText(getString(R.string.replying_to_format, comment.getAuthorName()));
         layoutReplyingTo.setVisibility(View.VISIBLE);
         etCommentInput.requestFocus();
     }
@@ -416,6 +592,9 @@ public class CommenterActivity extends AppCompatActivity {
 
     private boolean isShowingMentionDialog = false;
 
+    /**
+     * Configure l'écouteur de saisie pour détecter le caractère '@' et suggérer des mentions.
+     */
     private void setupMentionWatcher() {
         etCommentInput.addTextChangedListener(new android.text.TextWatcher() {
             @Override
@@ -443,6 +622,9 @@ public class CommenterActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Affiche la liste des suggestions d'utilisateurs lors de la saisie d'une mention (@).
+     */
     private void showMentionSuggestions(String query, int atIndex) {
         if (isShowingMentionDialog) return;
         List<User> allUsers = userRepository.getAllUsers();
@@ -461,18 +643,19 @@ public class CommenterActivity extends AppCompatActivity {
         if (matches.isEmpty()) return;
 
         isShowingMentionDialog = true;
-        String[] names = new String[matches.size()];
+        CharSequence[] names = new CharSequence[matches.size()];
         for (int i = 0; i < matches.size(); i++) {
             User u = matches.get(i);
-            names[i] = (u.getName() != null ? u.getName() : u.getEmail()) + (u.isVerified() ? " 🔵" : "");
+            String uName = u.getName() != null ? u.getName() : u.getEmail();
+            names[i] = ImageUtils.formatNameWithVerifiedBadge(this, uName, u.isVerified());
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Identifier un utilisateur 👤")
+                .setTitle(getString(R.string.dialog_title_tag_user))
                 .setItems(names, (dialog, which) -> {
                     isShowingMentionDialog = false;
                     User chosen = matches.get(which);
-                    String chosenName = chosen.getName() != null ? chosen.getName() : "Utilisateur";
+                    String chosenName = chosen.getName() != null ? chosen.getName() : getString(R.string.default_user);
 
                     android.text.Editable editable = etCommentInput.getText();
                     int cursor = etCommentInput.getSelectionStart();
@@ -488,20 +671,21 @@ public class CommenterActivity extends AppCompatActivity {
         if (commentContent == null) return;
         List<User> allUsers = userRepository.getAllUsers();
         User currentUser = userRepository.getUserById(currentUserId);
-        String currentUserName = currentUser != null && currentUser.getName() != null ? currentUser.getName() : "Quelqu'un";
+        String currentUserName = currentUser != null && currentUser.getName() != null ? currentUser.getName() : getString(R.string.default_someone);
 
         for (User u : allUsers) {
             String name = u.getName();
             if (name != null && !name.trim().isEmpty()) {
                 if (commentContent.contains(name)) {
                     if (u.getId() != currentUserId) {
+                        String shortContent = commentContent.length() > 50 ? commentContent.substring(0, 50) + "..." : commentContent;
                         notificationRepository.addNotification(
                                 u.getId(),
                                 currentUserId,
                                 "COMMENT_MENTION",
                                 "POST",
                                 postId,
-                                "💬 " + currentUserName + " vous a cité(e) dans un commentaire : \"" + (commentContent.length() > 50 ? commentContent.substring(0, 50) + "..." : commentContent) + "\""
+                                getString(R.string.comment_mention_notification_format, currentUserName, shortContent)
                         );
                     }
                 }
@@ -509,6 +693,9 @@ public class CommenterActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Valide et soumet un nouveau commentaire (texte et/ou image éventuelle).
+     */
     private void submitComment() {
         String content = etCommentInput.getText().toString().trim();
         if (content.isEmpty() && selectedCommentImageUri == null) {
@@ -524,12 +711,15 @@ public class CommenterActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Finalise et enregistre la soumission d'un commentaire avec son image éventuelle.
+     */
     private void finalizeCommentSubmission(String content, String imagePath) {
         boolean success = commentRepository.addComment(postId, replyingToCommentId, currentUserId, content, imagePath);
         if (success) {
             parseAndNotifyMentions(content, postId);
             if (!PostRepository.isNetworkAvailable(this)) {
-                Toasty.warning(this, "⚠️ Mode Hors-Ligne : Commentaire enregistré localement !", Toasty.LENGTH_SHORT).show();
+                Toasty.warning(this, getString(R.string.offline_comment_saved_toast), Toasty.LENGTH_SHORT).show();
             } else {
                 Toasty.success(this, getString(R.string.toast_comment_added), Toasty.LENGTH_SHORT).show();
             }
@@ -538,30 +728,38 @@ public class CommenterActivity extends AppCompatActivity {
             if (layoutCommentImagePreview != null) layoutCommentImagePreview.setVisibility(View.GONE);
             cancelReplyMode();
             loadComments();
+            if (rvComments != null) {
+                rvComments.scrollToPosition(0);
+            }
         } else {
             Toasty.error(this, getString(R.string.toast_comment_add_error), Toasty.LENGTH_SHORT).show();
         }
     }
 
+    /**
+     * Permet de partager la publication parente vers d'autres applications.
+     */
     private void sharePost() {
         if (currentPost == null) return;
 
         Intent shareIntent = new Intent(Intent.ACTION_SEND);
         shareIntent.setType("text/plain");
-        String shareText = "Publication de " + currentPost.getAuthorName() + " sur BaobabTD :\n" +
-                (currentPost.getContent() != null ? currentPost.getContent() : "");
+        String shareText = getString(R.string.share_post_text_format, currentPost.getAuthorName(), currentPost.getContent() != null ? currentPost.getContent() : "");
         shareIntent.putExtra(Intent.EXTRA_TEXT, shareText);
-        startActivity(Intent.createChooser(shareIntent, "Partager via"));
+        startActivity(Intent.createChooser(shareIntent, getString(R.string.share_via)));
     }
 
+    /**
+     * Affiche la boîte de dialogue pour signaler une publication inappropriée.
+     */
     private void showReportDialog() {
         EditText etReason = new EditText(this);
-        etReason.setHint("Raison du signalement (spam, contenu inapproprié...)");
+        etReason.setHint(getString(R.string.report_reason_hint_commenter));
 
         new AlertDialog.Builder(this)
-                .setTitle("Signaler la publication")
+                .setTitle(getString(R.string.report_post_title))
                 .setView(etReason)
-                .setPositiveButton("Signaler", (dialog, which) -> {
+                .setPositiveButton(getString(R.string.report_btn), (dialog, which) -> {
                     String reason = etReason.getText().toString().trim();
                     boolean reported = commentRepository.reportPost(postId, currentUserId, reason);
                     if (reported) {
@@ -570,21 +768,21 @@ public class CommenterActivity extends AppCompatActivity {
                         Toasty.warning(this, getString(R.string.toast_report_error), Toasty.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(android.R.string.cancel, null)
                 .show();
     }
 
     private String formatTime(String dateTime) {
         try {
-            if (dateTime == null || dateTime.trim().isEmpty()) return "À l'instant";
+            if (dateTime == null || dateTime.trim().isEmpty()) return getString(R.string.time_just_now);
             SimpleDateFormat inputFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
             Date date = inputFormat.parse(dateTime);
-            if (date == null) return "À l'instant";
+            if (date == null) return getString(R.string.time_just_now);
 
             SimpleDateFormat outputFormat = new SimpleDateFormat("dd/MM à HH:mm", Locale.getDefault());
             return outputFormat.format(date);
         } catch (Exception e) {
-            return "À l'instant";
+            return getString(R.string.time_just_now);
         }
     }
 

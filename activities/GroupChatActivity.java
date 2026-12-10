@@ -1,15 +1,17 @@
 package td.teladoum.baobab.activities;
 
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.Manifest;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -24,7 +26,6 @@ import android.widget.Toast;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
-import td.teladoum.baobab.helpers.DialogUtils;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.core.view.WindowCompat;
@@ -43,12 +44,7 @@ import java.util.List;
 
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.models.Group;
-import td.teladoum.baobab.models.User;
-import td.teladoum.baobab.repositories.ConversationRepository;
-import td.teladoum.baobab.repositories.GroupRepository;
-import td.teladoum.baobab.repositories.MessageRepository;
-import td.teladoum.baobab.repositories.UserRepository;
+import td.teladoum.baobab.helpers.DialogUtils;
 import td.teladoum.baobab.helpers.GeminiHelper;
 import td.teladoum.baobab.models.Group;
 import td.teladoum.baobab.models.GroupMessage;
@@ -92,10 +88,129 @@ public class GroupChatActivity extends AppCompatActivity {
     private final List<GroupMessage> messageList = new ArrayList<>();
     private GroupMessageAdapter adapter;
 
+    // Réponse ciblée (Quote Reply)
+    private GroupMessage replyingToGroupMessage;
+    private LinearLayout layoutReplyBanner;
+    private TextView tvReplyTextPreview;
+    private ImageButton ibCancelReply;
+
+    private long callStartTime = 0;
+    private boolean isVideoCallLaunched = false;
+
+    private final ActivityResultLauncher<Intent> callLauncher = registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),
+            result -> {
+                long durationSeconds = (System.currentTimeMillis() - callStartTime) / 1000;
+                String status = durationSeconds > 3 ? "SUCCESS" : "MISSED";
+                groupRepository.sendGroupCallMessage(groupId, currentUserId, isVideoCallLaunched ? "VIDEO" : "VOICE", status, durationSeconds);
+                loadGroupMessages();
+            }
+    );
+    private View layoutPinnedMessage;
+    private TextView tvPinnedMessageText;
+    private ImageButton ibUnpinMessage;
+    private GroupMessage pinnedGroupMessage;
+
+    private void updatePinnedMessageBanner(GroupMessage msg) {
+        pinnedGroupMessage = msg;
+        if (layoutPinnedMessage == null) {
+            layoutPinnedMessage = findViewById(R.id.layoutPinnedMessage);
+            tvPinnedMessageText = findViewById(R.id.tvPinnedMessageText);
+            ibUnpinMessage = findViewById(R.id.ibUnpinMessage);
+            if (ibUnpinMessage != null) {
+                ibUnpinMessage.setOnClickListener(v -> {
+                    if (pinnedGroupMessage != null) {
+                        pinnedGroupMessage.setPinned(false);
+                    }
+                    pinnedGroupMessage = null;
+                    if (layoutPinnedMessage != null) {
+                        layoutPinnedMessage.setVisibility(View.GONE);
+                    }
+                    Toasty.info(this, getString(R.string.group_chat_msg_unpinned), Toast.LENGTH_SHORT).show();
+                });
+            }
+        }
+
+        if (layoutPinnedMessage != null) {
+            layoutPinnedMessage.setOnClickListener(v -> {
+                if (pinnedGroupMessage != null) {
+                    int index = messageList.indexOf(pinnedGroupMessage);
+                    if (index != -1) {
+                        rvGroupMessages.smoothScrollToPosition(index);
+                        Toasty.info(this, getString(R.string.group_chat_jump_to_pinned), Toast.LENGTH_SHORT).show();
+                    } else {
+                        Toasty.info(this, getString(R.string.group_chat_pinned_not_found), Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            if (msg != null && msg.isPinned()) {
+                layoutPinnedMessage.setVisibility(View.VISIBLE);
+                if (tvPinnedMessageText != null) {
+                    tvPinnedMessageText.setText((msg.getSenderName() != null ? msg.getSenderName() + " : " : "") + (msg.getMessage() != null ? msg.getMessage() : getString(R.string.group_chat_media_placeholder)));
+                }
+            } else {
+                layoutPinnedMessage.setVisibility(View.GONE);
+            }
+        }
+    }
+
+    private String getFormattedReplyText(GroupMessage msg) {
+        if (msg == null) return null;
+        String author = (msg.getSenderId() == currentUserId) ? getString(R.string.chat_author_you) : (msg.getSenderName() != null && !msg.getSenderName().trim().isEmpty() ? msg.getSenderName() : getString(R.string.group_chat_member));
+        String snippet = (msg.getMessage() != null && !msg.getMessage().isEmpty())
+                ? msg.getMessage()
+                : (msg.getImagePath() != null ? getString(R.string.group_chat_photo_emoji) : (msg.getVideoPath() != null ? getString(R.string.group_chat_video_emoji) : getString(R.string.chat_clipboard_message_label)));
+        return author + " : " + snippet;
+    }
+
+    private void setupQuoteReply(GroupMessage msg) {
+        replyingToGroupMessage = msg;
+        if (layoutReplyBanner != null && tvReplyTextPreview != null) {
+            layoutReplyBanner.setVisibility(View.VISIBLE);
+            tvReplyTextPreview.setText(getString(R.string.reply_to_format, getFormattedReplyText(msg)));
+        }
+    }
+
+    private void cancelQuoteReply() {
+        replyingToGroupMessage = null;
+        if (layoutReplyBanner != null) {
+            layoutReplyBanner.setVisibility(View.GONE);
+        }
+    }
+
     // Enregistrement audio
     private android.media.MediaRecorder mediaRecorder;
     private String currentAudioRecordingPath;
     private boolean isRecording = false;
+    private AnimatorSet pulsingAnimatorSet;
+
+    private void startPulsingAnimation() {
+        if (ibRecordAudio == null) return;
+        ObjectAnimator scaleX = ObjectAnimator.ofFloat(ibRecordAudio, "scaleX", 1f, 1.3f, 1f);
+        scaleX.setDuration(700);
+        scaleX.setRepeatCount(ValueAnimator.INFINITE);
+        scaleX.setRepeatMode(ValueAnimator.REVERSE);
+
+        ObjectAnimator scaleY = ObjectAnimator.ofFloat(ibRecordAudio, "scaleY", 1f, 1.3f, 1f);
+        scaleY.setDuration(700);
+        scaleY.setRepeatCount(ValueAnimator.INFINITE);
+        scaleY.setRepeatMode(ValueAnimator.REVERSE);
+
+        pulsingAnimatorSet = new AnimatorSet();
+        pulsingAnimatorSet.playTogether(scaleX, scaleY);
+        pulsingAnimatorSet.start();
+    }
+
+    private void stopPulsingAnimation() {
+        if (pulsingAnimatorSet != null) {
+            pulsingAnimatorSet.cancel();
+            pulsingAnimatorSet = null;
+        }
+        if (ibRecordAudio != null) {
+            ibRecordAudio.setScaleX(1f);
+            ibRecordAudio.setScaleY(1f);
+        }
+    }
 
     private final ActivityResultLauncher<CropImageContractOptions> imagePickerLauncher =
             registerForActivityResult(new CropImageContract(), (CropImageView.CropResult result) -> {
@@ -107,6 +222,18 @@ public class GroupChatActivity extends AppCompatActivity {
                         if (savedPath != null) {
                             sendGroupImageMessage(savedPath);
                         }
+                    }
+                }
+            });
+
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.activityTitle = getString(R.string.group_chat_crop_title);
+                        imagePickerLauncher.launch(new CropImageContractOptions(uri, options));
                     }
                 }
             });
@@ -128,7 +255,7 @@ public class GroupChatActivity extends AppCompatActivity {
                     if (!uris.isEmpty()) {
                         int count = Math.min(uris.size(), 10);
                         if (uris.size() > 10) {
-                            Toasty.info(this, "Seules les 10 premières photos ont été envoyées", Toast.LENGTH_SHORT).show();
+                            Toasty.info(this, getString(R.string.group_chat_max_photos_warning), Toast.LENGTH_SHORT).show();
                         }
                         boolean anySuccess = false;
                         for (int i = 0; i < count; i++) {
@@ -143,9 +270,9 @@ public class GroupChatActivity extends AppCompatActivity {
 
                         if (anySuccess) {
                             loadGroupMessages();
-                            Toasty.success(this, "Photos de groupe envoyées", Toast.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.group_chat_photos_sent), Toast.LENGTH_SHORT).show();
                         } else {
-                            Toasty.error(this, "Erreur lors de l'envoi des photos", Toast.LENGTH_SHORT).show();
+                            Toasty.error(this, getString(R.string.group_chat_photos_send_error), Toast.LENGTH_SHORT).show();
                         }
                     }
                 }
@@ -158,7 +285,7 @@ public class GroupChatActivity extends AppCompatActivity {
                     if (savedPath != null) {
                         sendGroupVideoMessage(savedPath);
                     } else {
-                        Toasty.error(this, "Erreur lors de l'enregistrement de la vidéo", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.group_chat_video_save_error), Toasty.LENGTH_SHORT).show();
                     }
                 }
             });
@@ -171,32 +298,22 @@ public class GroupChatActivity extends AppCompatActivity {
                         String fileName = "Document_" + System.currentTimeMillis() + ".pdf";
                         sendGroupFileMessage(savedPath, fileName);
                     } else {
-                        Toasty.error(this, "Erreur lors de l'enregistrement du PDF", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.group_chat_pdf_save_error), Toasty.LENGTH_SHORT).show();
                     }
                 }
             });
 
+    /**
+     * Point d'entrée de l'activité de chat de groupe : récupération des données
+     * du groupe depuis l'intent et initialisation de l'interface.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_group_chat);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -212,8 +329,13 @@ public class GroupChatActivity extends AppCompatActivity {
         currentUserId = sessionManager.getUserId();
 
         initViews();
+
         setupToolbar();
         setupRecyclerView();
+
+        if (groupId != -1) {
+            groupRepository.loadGroupMessagesFromCloud(groupId, this::loadGroupMessages);
+        }
 
         ibGroupSettings.setOnClickListener(v -> {
             Intent intent = new Intent(GroupChatActivity.this, GroupSettingsActivity.class);
@@ -222,23 +344,36 @@ public class GroupChatActivity extends AppCompatActivity {
         });
 
         btnSendGroupMessage.setOnClickListener(v -> sendTextMessage());
-        ibAttachGroupImage.setOnClickListener(v -> showMediaSelectionOptions());
+        ibAttachGroupImage.setOnClickListener(v -> launchCropper());
 
         if (ibRecordAudio != null) {
-            ibRecordAudio.setOnClickListener(v -> {
-                if (currentGroup != null && !currentGroup.isVoiceEnabled() && !isAdmin) {
-                    Toasty.warning(this, "Les messages vocaux ont été désactivés par l'administrateur 🔇", Toast.LENGTH_SHORT).show();
-                    return;
+            ibRecordAudio.setOnTouchListener((v, event) -> {
+                switch (event.getAction()) {
+                    case MotionEvent.ACTION_DOWN:
+                        if (currentGroup != null && !currentGroup.isVoiceEnabled() && !isAdmin) {
+                            Toasty.warning(this, "Les messages vocaux ont été désactivés par l'administrateur 🔇", Toast.LENGTH_SHORT).show();
+                            return true;
+                        }
+                        if (!isRecording) {
+                            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                                requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 102);
+                            } else {
+                                startGroupVoiceRecording();
+                                startPulsingAnimation();
+                            }
+                        }
+                        v.performClick();
+                        return true;
+
+                    case MotionEvent.ACTION_UP:
+                    case MotionEvent.ACTION_CANCEL:
+                        if (isRecording) {
+                            stopAndSendGroupVoice();
+                            stopPulsingAnimation();
+                        }
+                        return true;
                 }
-                if (!isRecording) {
-                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 102);
-                    } else {
-                        startGroupVoiceRecording();
-                    }
-                } else {
-                    stopAndSendGroupVoice();
-                }
+                return false;
             });
         }
     }
@@ -248,6 +383,9 @@ public class GroupChatActivity extends AppCompatActivity {
         super.onResume();
         loadGroupInfo();
         loadGroupMessages();
+        if (groupId != -1 && groupRepository != null) {
+            groupRepository.loadGroupMessagesFromCloud(groupId, this::loadGroupMessages);
+        }
     }
 
     @Override
@@ -255,19 +393,66 @@ public class GroupChatActivity extends AppCompatActivity {
         super.onPause();
     }
 
+    /**
+     * Initialise et lie les vues graphiques de l'activité de groupe
+     * (barre d'outils, RecyclerView des messages, champ de saisie, boutons d'envoi et d'attachement).
+     */
     private void initViews() {
         toolbarGroupChat = findViewById(R.id.toolbarGroupChat);
         tvGroupChatTitle = findViewById(R.id.tvGroupChatTitle);
         tvGroupChatSubTitle = findViewById(R.id.tvGroupChatSubTitle);
         ibGroupSettings = findViewById(R.id.ibGroupSettings);
 
+        ImageButton ibAudioCallGroup = findViewById(R.id.ibAudioCallGroup);
+        ImageButton ibVideoCallGroup = findViewById(R.id.ibVideoCallGroup);
+
+        if (ibAudioCallGroup != null) {
+            ibAudioCallGroup.setOnClickListener(v -> {
+                callStartTime = System.currentTimeMillis();
+                isVideoCallLaunched = false;
+                String callID = "group_call_" + groupId;
+                Intent intent = new Intent(GroupChatActivity.this, CallActivity.class);
+                intent.putExtra("call_id", callID);
+                intent.putExtra("is_video_call", false);
+                intent.putExtra("is_group_call", true);
+                intent.putExtra("target_user_name", currentGroup != null ? currentGroup.getName() : getString(R.string.group_chat_group_label));
+                callLauncher.launch(intent);
+                Toasty.info(GroupChatActivity.this, getString(R.string.group_chat_voice_call_progress), Toast.LENGTH_SHORT).show();
+            });
+        }
+
+        if (ibVideoCallGroup != null) {
+            ibVideoCallGroup.setOnClickListener(v -> {
+                callStartTime = System.currentTimeMillis();
+                isVideoCallLaunched = true;
+                String callID = "group_call_" + groupId;
+                Intent intent = new Intent(GroupChatActivity.this, CallActivity.class);
+                intent.putExtra("call_id", callID);
+                intent.putExtra("is_video_call", true);
+                intent.putExtra("is_group_call", true);
+                intent.putExtra("target_user_name", currentGroup != null ? currentGroup.getName() : getString(R.string.group_chat_group_label));
+                callLauncher.launch(intent);
+                Toasty.info(GroupChatActivity.this, getString(R.string.group_chat_video_call_progress), Toast.LENGTH_SHORT).show();
+            });
+        }
+
         layoutGroupLockedBanner = findViewById(R.id.layoutGroupLockedBanner);
         rvGroupMessages = findViewById(R.id.rvGroupMessages);
+
+        layoutReplyBanner = findViewById(R.id.layoutReplyBanner);
+        tvReplyTextPreview = findViewById(R.id.tvReplyTextPreview);
+        ibCancelReply = findViewById(R.id.ibCancelReply);
+        if (ibCancelReply != null) {
+            ibCancelReply.setOnClickListener(v -> cancelQuoteReply());
+        }
 
         layoutGroupSend = findViewById(R.id.layoutGroupSend);
         ibAttachGroupImage = findViewById(R.id.ibAttachGroupImage);
         ibRecordAudio = findViewById(R.id.ibRecordAudio);
         etGroupMessage = findViewById(R.id.etGroupMessage);
+        if (etGroupMessage != null) {
+            etGroupMessage.addTextChangedListener(new td.teladoum.baobab.utils.CapitalizeTextWatcher(etGroupMessage));
+        }
         btnSendGroupMessage = findViewById(R.id.btnSendGroupMessage);
         groupprogressChars = findViewById(R.id.groupprogressChars);
         tvCounter = findViewById(R.id.tvCounter);
@@ -302,6 +487,10 @@ public class GroupChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Configure le RecyclerView pour afficher les messages du groupe avec gestion
+     * des clics, likes, réponses et réactions.
+     */
     private void setupRecyclerView() {
         LinearLayoutManager layoutManager = new LinearLayoutManager(this);
         layoutManager.setStackFromEnd(true);
@@ -317,9 +506,14 @@ public class GroupChatActivity extends AppCompatActivity {
                 message -> toggleGroupMessageLike(message)
         );
         adapter.setOnGroupMessageLongClickListener(msg -> showGroupMessageOptionsDialog(msg));
+        adapter.setOnGroupMessageDoubleClickListener(msg -> showGroupMessageOptionsDialog(msg));
         rvGroupMessages.setAdapter(adapter);
     }
 
+    /**
+     * Charge les informations du groupe et gère l'état de verrouillage ou de blocage
+     * selon les privilèges administrateur de l'utilisateur.
+     */
     private void loadGroupInfo() {
         currentGroup = groupRepository.getGroupById(groupId);
         if (currentGroup == null) {
@@ -330,14 +524,31 @@ public class GroupChatActivity extends AppCompatActivity {
         isAdmin = groupRepository.isUserAdmin(groupId, currentUserId);
 
         tvGroupChatTitle.setText(currentGroup.getName());
-        tvGroupChatSubTitle.setText(currentGroup.getMemberCount() + " membres");
+        tvGroupChatSubTitle.setText(getString(R.string.group_chat_members_count_format, currentGroup.getMemberCount()));
 
-        if (currentGroup.isLocked() && !isAdmin) {
+        TextView tvLockedInfo = layoutGroupLockedBanner != null ? (TextView) layoutGroupLockedBanner.findViewById(R.id.tvGroupLockedInfo) : null;
+
+        if (currentGroup.isBlocked()) {
             layoutGroupSend.setVisibility(View.GONE);
-            layoutGroupLockedBanner.setVisibility(View.VISIBLE);
+            if (layoutGroupLockedBanner != null) {
+                layoutGroupLockedBanner.setVisibility(View.VISIBLE);
+                if (tvLockedInfo != null) {
+                    tvLockedInfo.setText(getString(R.string.group_chat_blocked_admin));
+                }
+            }
+        } else if (currentGroup.isLocked() && !isAdmin) {
+            layoutGroupSend.setVisibility(View.GONE);
+            if (layoutGroupLockedBanner != null) {
+                layoutGroupLockedBanner.setVisibility(View.VISIBLE);
+                if (tvLockedInfo != null) {
+                    tvLockedInfo.setText(getString(R.string.group_chat_locked_admin));
+                }
+            }
         } else {
             layoutGroupSend.setVisibility(View.VISIBLE);
-            layoutGroupLockedBanner.setVisibility(View.GONE);
+            if (layoutGroupLockedBanner != null) {
+                layoutGroupLockedBanner.setVisibility(View.GONE);
+            }
         }
 
         if (!currentGroup.isVoiceEnabled() && !isAdmin) {
@@ -347,6 +558,9 @@ public class GroupChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Charge et synchronise les messages du groupe depuis la base de données.
+     */
     private void loadGroupMessages() {
         List<GroupMessage> list = groupRepository.getGroupMessages(groupId, currentUserId);
         messageList.clear();
@@ -357,11 +571,26 @@ public class GroupChatActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Valide et envoie un message texte dans le groupe (avec vérification des restrictions).
+     */
     private void sendTextMessage() {
+        if (currentGroup != null && currentGroup.isBlocked()) {
+            Toasty.warning(this, "Les conversations de ce groupe sont bloquées 🚫", Toasty.LENGTH_SHORT).show();
+            return;
+        }
+        if (currentGroup != null && currentGroup.isLocked() && !isAdmin) {
+            Toasty.warning(this, "Le groupe est verrouillé par l'administrateur 🔒", Toasty.LENGTH_SHORT).show();
+            return;
+        }
+
         String text = etGroupMessage.getText().toString().trim();
         if (text.isEmpty()) return;
 
-        boolean sent = groupRepository.sendGroupMessage(groupId, currentUserId, text, null);
+        Integer replyId = replyingToGroupMessage != null ? replyingToGroupMessage.getId() : null;
+        String replyText = replyingToGroupMessage != null ? getFormattedReplyText(replyingToGroupMessage) : null;
+        boolean sent = groupRepository.sendGroupMessage(groupId, currentUserId, text, null, replyId, replyText);
+        cancelQuoteReply();
         if (sent) {
             etGroupMessage.setText("");
             if (tvCounter != null) tvCounter.setText("0/" + MAX_CHARS);
@@ -373,25 +602,43 @@ public class GroupChatActivity extends AppCompatActivity {
     }
 
     private void sendGroupImageMessage(String imagePath) {
-        boolean sent = groupRepository.sendGroupMessage(groupId, currentUserId, null, imagePath);
+        if (currentGroup != null && currentGroup.isBlocked()) {
+            Toasty.warning(this, "Les conversations de ce groupe sont bloquées 🚫", Toasty.LENGTH_SHORT).show();
+            return;
+        }
+        if (currentGroup != null && currentGroup.isLocked() && !isAdmin) {
+            Toasty.warning(this, "Le groupe est verrouillé par l'administrateur 🔒", Toasty.LENGTH_SHORT).show();
+            return;
+        }
+
+        Integer replyId = replyingToGroupMessage != null ? replyingToGroupMessage.getId() : null;
+        String replyText = replyingToGroupMessage != null ? getFormattedReplyText(replyingToGroupMessage) : null;
+        boolean sent = groupRepository.sendGroupMessage(groupId, currentUserId, null, imagePath, replyId, replyText);
+        cancelQuoteReply();
         if (sent) {
             loadGroupMessages();
         }
     }
 
     private void sendGroupVideoMessage(String videoPath) {
-        boolean sent = groupRepository.sendGroupVideoMessage(groupId, currentUserId, videoPath);
+        Integer replyId = replyingToGroupMessage != null ? replyingToGroupMessage.getId() : null;
+        String replyText = replyingToGroupMessage != null ? getFormattedReplyText(replyingToGroupMessage) : null;
+        boolean sent = groupRepository.sendGroupVideoMessage(groupId, currentUserId, videoPath, replyId, replyText);
+        cancelQuoteReply();
         if (sent) {
             loadGroupMessages();
         }
     }
 
     private void sendGroupFileMessage(String filePath, String fileName) {
-        boolean sent = groupRepository.sendGroupFileMessage(groupId, currentUserId, filePath, fileName);
+        Integer replyId = replyingToGroupMessage != null ? replyingToGroupMessage.getId() : null;
+        String replyText = replyingToGroupMessage != null ? getFormattedReplyText(replyingToGroupMessage) : null;
+        boolean sent = groupRepository.sendGroupFileMessage(groupId, currentUserId, filePath, fileName, replyId, replyText);
+        cancelQuoteReply();
         if (sent) {
             loadGroupMessages();
         } else {
-            Toasty.error(this, "Erreur lors de l'envoi du document", Toasty.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.group_chat_file_send_error), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -410,10 +657,10 @@ public class GroupChatActivity extends AppCompatActivity {
             mediaRecorder.start();
             isRecording = true;
             if (ibRecordAudio != null) ibRecordAudio.setImageResource(android.R.drawable.ic_media_pause);
-            Toasty.info(this, "Enregistrement vocal... Appuyez de nouveau pour envoyer 🎙️", Toast.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.group_chat_voice_hint), Toast.LENGTH_SHORT).show();
         } catch (Exception e) {
             e.printStackTrace();
-            Toasty.error(this, "Erreur démarrage micro", Toast.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.group_chat_mic_error), Toast.LENGTH_SHORT).show();
             isRecording = false;
         }
     }
@@ -428,17 +675,20 @@ public class GroupChatActivity extends AppCompatActivity {
             if (ibRecordAudio != null) ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
 
             if (currentAudioRecordingPath != null) {
-                boolean sent = groupRepository.sendGroupAudioMessage(groupId, currentUserId, currentAudioRecordingPath);
+                Integer replyId = replyingToGroupMessage != null ? replyingToGroupMessage.getId() : null;
+                String replyText = replyingToGroupMessage != null ? getFormattedReplyText(replyingToGroupMessage) : null;
+                boolean sent = groupRepository.sendGroupAudioMessage(groupId, currentUserId, currentAudioRecordingPath, replyId, replyText);
+                cancelQuoteReply();
                 if (sent) {
                     loadGroupMessages();
-                    Toasty.success(this, "Message vocal envoyé", Toast.LENGTH_SHORT).show();
+                    Toasty.success(this, getString(R.string.group_chat_voice_sent), Toast.LENGTH_SHORT).show();
                 }
             }
         } catch (Exception e) {
             e.printStackTrace();
             isRecording = false;
             if (ibRecordAudio != null) ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
-            Toasty.error(this, "Erreur enregistrement audio", Toast.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.group_chat_audio_error), Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -449,32 +699,36 @@ public class GroupChatActivity extends AppCompatActivity {
             player.setDataSource(audioPath);
             player.prepare();
             player.start();
-            Toasty.info(this, "Lecture audio 🔊", Toast.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.group_chat_audio_playing), Toast.LENGTH_SHORT).show();
             player.setOnCompletionListener(mp -> mp.release());
         } catch (Exception e) {
             e.printStackTrace();
-            Toasty.error(this, "Lecture audio impossible", Toast.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.group_chat_audio_play_error), Toast.LENGTH_SHORT).show();
         }
     }
 
+    /**
+     * Affiche le menu de sélection de médias et fichiers pour le groupe
+     * (photos, vidéos, documents PDF, etc.).
+     */
     private void showMediaSelectionOptions() {
         String[] options = {
-                "📸 Prendre une photo (Recadrage)",
-                "🖼️ Sélectionner plusieurs photos (Jusqu'à 10)",
-                "🎥 Sélectionner et envoyer une vidéo",
-                "📄 Envoyer un document PDF"
+                getString(R.string.group_chat_media_opt_1),
+                getString(R.string.group_chat_media_opt_2),
+                getString(R.string.group_chat_media_opt_3),
+                getString(R.string.group_chat_media_opt_4)
         };
         new AlertDialog.Builder(this)
-                .setTitle("Joindre un fichier 📎")
+                .setTitle(getString(R.string.group_chat_attach_title))
                 .setItems(options, (dialog, which) -> {
                     if (which == 0) {
                         launchCropper();
                     } else if (which == 1) {
-                        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
-                        intent.setType("image/*");
+                        Intent intent = new Intent(Intent.ACTION_PICK);
+                        intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
                         intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-                        intent.addCategory(Intent.CATEGORY_OPENABLE);
-                        multipleImagePickerLauncher.launch(Intent.createChooser(intent, "Sélectionner des photos"));
+                        intent.putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                        multipleImagePickerLauncher.launch(intent);
                     } else if (which == 2) {
                         videoPickerLauncher.launch("video/*");
                     } else if (which == 3) {
@@ -485,29 +739,97 @@ public class GroupChatActivity extends AppCompatActivity {
     }
 
     private void launchCropper() {
-        CropImageOptions options = new CropImageOptions();
+        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
         options.imageSourceIncludeGallery = true;
         options.imageSourceIncludeCamera = true;
-        options.guidelines = CropImageView.Guidelines.ON;
-        options.activityTitle = "Joindre une photo au groupe";
+        options.activityTitle = getString(R.string.group_chat_attach_photo_title);
         imagePickerLauncher.launch(new CropImageContractOptions(null, options));
     }
 
     private void showImagePreviewDialog(String imagePath) {
         if (imagePath == null || imagePath.trim().isEmpty()) return;
 
-        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_image_preview, null);
-        ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
-        ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
-        ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);
-        if (ibDownload != null) {
-            ibDownload.bringToFront();
-            ibDownload.setOnClickListener(v -> ImageUtils.downloadImageToGallery(this, imagePath));
+        List<String> imageList = new ArrayList<>();
+        int clickedIndex = 0;
+        if (messageList != null) {
+            for (GroupMessage msg : messageList) {
+                if (msg.getImagePath() != null && !msg.getImagePath().trim().isEmpty()) {
+                    imageList.add(msg.getImagePath());
+                    if (msg.getImagePath().equals(imagePath)) {
+                        clickedIndex = imageList.size() - 1;
+                    }
+                }
+            }
+        }
+        if (imageList.isEmpty()) {
+            imageList.add(imagePath);
         }
 
-        ImageUtils.loadFullImage(this, imagePath, imgEnlarged);
-        if (imgEnlarged != null) {
-            ImageUtils.enablePinchToZoom(imgEnlarged);
+        showImagePreviewDialog(imageList, clickedIndex, imagePath);
+    }
+
+    private void showImagePreviewDialog(List<String> imageList, int initialIndex, String singleImagePath) {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_image_preview, null);
+        androidx.viewpager2.widget.ViewPager2 viewPagerPreview = dialogView.findViewById(R.id.viewPagerPreview);
+        ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
+        TextView tvPageIndicator = dialogView.findViewById(R.id.tvPageIndicator);
+        ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
+        ImageButton ibShare = dialogView.findViewById(R.id.ibSharePreview);
+        ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);
+
+        if (ibClose != null) ibClose.bringToFront();
+        if (ibShare != null) {
+            ibShare.bringToFront();
+            ibShare.setOnClickListener(v -> {
+                int currentItem = viewPagerPreview != null ? viewPagerPreview.getCurrentItem() : 0;
+                String path = (currentItem < imageList.size()) ? imageList.get(currentItem) : singleImagePath;
+                Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                shareIntent.putExtra(Intent.EXTRA_TEXT, "Regarde cette image sur BaobabTD : " + (path != null ? path : ""));
+                startActivity(Intent.createChooser(shareIntent, getString(R.string.share_via)));
+            });
+        }
+        if (ibDownload != null) {
+            ibDownload.bringToFront();
+            ibDownload.setOnClickListener(v -> {
+                int currentItem = viewPagerPreview != null ? viewPagerPreview.getCurrentItem() : 0;
+                if (currentItem < imageList.size()) {
+                    ImageUtils.downloadImageToGallery(this, imageList.get(currentItem));
+                }
+            });
+        }
+
+        if (imageList.size() > 1) {
+            if (viewPagerPreview != null) viewPagerPreview.setVisibility(View.VISIBLE);
+            if (imgEnlarged != null) imgEnlarged.setVisibility(View.GONE);
+
+            td.teladoum.baobab.adapters.ImagePreviewPagerAdapter adapter = new td.teladoum.baobab.adapters.ImagePreviewPagerAdapter(this, imageList);
+            if (viewPagerPreview != null) {
+                viewPagerPreview.setAdapter(adapter);
+                viewPagerPreview.setCurrentItem(initialIndex, false);
+            }
+            if (tvPageIndicator != null) {
+                tvPageIndicator.setVisibility(View.VISIBLE);
+                tvPageIndicator.setText((initialIndex + 1) + " / " + imageList.size());
+                if (viewPagerPreview != null) {
+                    viewPagerPreview.registerOnPageChangeCallback(new androidx.viewpager2.widget.ViewPager2.OnPageChangeCallback() {
+                        @Override
+                        public void onPageSelected(int position) {
+                            super.onPageSelected(position);
+                            tvPageIndicator.setText((position + 1) + " / " + imageList.size());
+                        }
+                    });
+                }
+            }
+        } else {
+            if (viewPagerPreview != null) viewPagerPreview.setVisibility(View.GONE);
+            if (tvPageIndicator != null) tvPageIndicator.setVisibility(View.GONE);
+            if (imgEnlarged != null) {
+                imgEnlarged.setVisibility(View.VISIBLE);
+                String path = !imageList.isEmpty() ? imageList.get(0) : singleImagePath;
+                ImageUtils.loadFullImage(this, path, imgEnlarged);
+                ImageUtils.enablePinchToZoom(imgEnlarged);
+            }
         }
 
         AlertDialog dialog = new AlertDialog.Builder(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
@@ -522,73 +844,110 @@ public class GroupChatActivity extends AppCompatActivity {
         dialog.show();
     }
 
-    private void showGroupMessageOptionsDialog(GroupMessage msg) {
-        boolean canDelete = (msg.getSenderId() == currentUserId || isAdmin);
-        String[] options = canDelete ? new String[]{"↗️ Transférer le message", "🗑️ Supprimer le message"} : new String[]{"↗️ Transférer le message"};
+    private void showGroupMessageOptionsDialog(GroupMessage message) {
+        View dialogView = LayoutInflater.from(this).inflate(R.layout.dialog_messenger_message_options, null);
+        AlertDialog dialog = new AlertDialog.Builder(this)
+                .setView(dialogView)
+                .create();
 
-        new AlertDialog.Builder(this)
-                .setTitle("Options du message")
-                .setItems(options, (dialog, which) -> {
-                    if (which == 0) {
-                        showForwardTargetDialog(msg);
-                    } else if (which == 1 && canDelete) {
-                        boolean deleted = groupRepository.deleteGroupMessage(groupId, msg.getId(), currentUserId);
-                        if (deleted) {
-                            Toasty.success(this, "Message supprimé", Toast.LENGTH_SHORT).show();
-                            loadGroupMessages();
-                        } else {
-                            Toasty.error(this, "Impossible de supprimer : le délai de 10 heures est dépassé ou non autorisé", Toast.LENGTH_LONG).show();
-                        }
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        }
+
+        // Réactions émojis (Style Messenger)
+        LinearLayout container = dialogView.findViewById(R.id.layoutReactionsContainer);
+        if (container != null) {
+            String[] emojis = new String[]{ "👍", "❤️", "🥰", "😄", "😮", "😢", "😡" };
+            for (String emoji : emojis) {
+                TextView tv = new TextView(this);
+                int size = (int) (40 * getResources().getDisplayMetrics().density);
+                tv.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setText(emoji);
+                tv.setTextSize(22f);
+                android.util.TypedValue outValue = new android.util.TypedValue();
+                getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+                tv.setBackgroundResource(outValue.resourceId);
+                tv.setOnClickListener(v -> {
+                    applyGroupChatReaction(message, emoji);
+                    dialog.dismiss();
+                });
+                container.addView(tv);
+            }
+        }
+
+        // Actions d'interaction
+        dialogView.findViewById(R.id.actionReply).setOnClickListener(v -> {
+            setupQuoteReply(message);
+            dialog.dismiss();
+        });
+
+        dialogView.findViewById(R.id.actionCopy).setOnClickListener(v -> {
+            android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            android.content.ClipData clip = android.content.ClipData.newPlainText("Message", message.getMessage());
+            if (clipboard != null) clipboard.setPrimaryClip(clip);
+            Toasty.success(this, "Message copié dans le presse-papier", Toast.LENGTH_SHORT).show();
+            dialog.dismiss();
+        });
+
+        dialogView.findViewById(R.id.actionTranslate).setOnClickListener(v -> {
+            if (message.getMessage() != null && !message.getMessage().isEmpty()) {
+                GeminiHelper.showTranslateDialog(this, message.getMessage());
+            } else {
+                Toasty.info(this, "Aucun texte à traduire", Toast.LENGTH_SHORT).show();
+            }
+            dialog.dismiss();
+        });
+
+        TextView actionPin = dialogView.findViewById(R.id.actionPin);
+        if (actionPin != null) {
+            actionPin.setText(message.isPinned() ? "Désépingler le message" : "Épingler le message");
+            actionPin.setOnClickListener(v -> {
+                boolean newPinned = !message.isPinned();
+                message.setPinned(newPinned);
+                updatePinnedMessageBanner(newPinned ? message : null);
+                Toasty.success(this, newPinned ? "Message épinglé" : "Message désépinglé", Toast.LENGTH_SHORT).show();
+                dialog.dismiss();
+            });
+        }
+
+        View layoutOwnerActions = dialogView.findViewById(R.id.layoutOwnerActions);
+        View actionEdit = dialogView.findViewById(R.id.actionEdit);
+        if (actionEdit != null) actionEdit.setVisibility(View.GONE);
+
+        if (message.getSenderId() == currentUserId || isAdmin) {
+            if (layoutOwnerActions != null) layoutOwnerActions.setVisibility(View.VISIBLE);
+
+            View actionDelete = dialogView.findViewById(R.id.actionDelete);
+            if (actionDelete != null) {
+                actionDelete.setOnClickListener(v -> {
+                    boolean deleted = groupRepository.deleteGroupMessage(groupId, message.getId(), currentUserId);
+                    if (deleted) {
+                        Toasty.success(this, "Message supprimé", Toast.LENGTH_SHORT).show();
+                        loadGroupMessages();
+                    } else {
+                        Toasty.error(this, "Impossible de supprimer : délai dépassé ou non autorisé", Toast.LENGTH_LONG).show();
                     }
-                })
-                .show();
+                    dialog.dismiss();
+                });
+            }
+        } else {
+            if (layoutOwnerActions != null) layoutOwnerActions.setVisibility(View.GONE);
+        }
+
+        dialog.show();
     }
 
-    private void showForwardTargetDialog(GroupMessage message) {
-        MessageRepository mRepo = new MessageRepository(this);
-        GroupRepository gRepo = new GroupRepository(this);
-        UserRepository uRepo = new UserRepository(this);
-        ConversationRepository cRepo = new ConversationRepository(this);
 
-        List<User> users = uRepo.getAllUsersExcept(currentUserId);
-        List<Group> groups = gRepo.getUserGroups(currentUserId);
 
-        List<String> names = new ArrayList<>();
-        List<Object> targets = new ArrayList<>();
-
-        for (User u : users) {
-            names.add("👤 " + (u.getName() != null ? u.getName() : "Utilisateur"));
-            targets.add(u);
+    private void applyGroupChatReaction(GroupMessage message, String emoji) {
+        String newReaction = emoji.equals(message.getReaction()) ? null : emoji;
+        message.setReaction(newReaction);
+        groupRepository.setGroupMessageReaction(groupId, message.getId(), currentUserId, newReaction);
+        if (adapter != null) {
+            adapter.notifyDataSetChanged();
         }
-        for (Group g : groups) {
-            names.add("Groupe: " + g.getName());
-            targets.add(g);
-        }
-
-        if (names.isEmpty()) {
-            Toasty.info(this, "Aucun destinataire disponible", Toasty.LENGTH_SHORT).show();
-            return;
-        }
-
-        String[] nameArr = names.toArray(new String[0]);
-        new AlertDialog.Builder(this)
-                .setTitle("Transférer le message vers...")
-                .setItems(nameArr, (dialog, which) -> {
-                    Object target = targets.get(which);
-                    String forwardText = "---------- Message transféré ----------\n" + (message.getMessage() != null ? message.getMessage() : "");
-
-                    if (target instanceof User) {
-                        User destUser = (User) target;
-                        int destConvId = cRepo.createConversationIfNotExists(currentUserId, destUser.getId());
-                        mRepo.sendMessage(destConvId, currentUserId, forwardText, message.getImagePath());
-                        Toasty.success(GroupChatActivity.this, "Message transféré à " + destUser.getName() + " 🚀", Toast.LENGTH_SHORT).show();
-                    } else if (target instanceof Group) {
-                        Group destGroup = (Group) target;
-                        gRepo.sendGroupMessage(destGroup.getId(), currentUserId, forwardText, message.getImagePath());
-                        Toasty.success(GroupChatActivity.this, "Message partagé dans le groupe " + destGroup.getName() + " 🚀", Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .show();
+        loadGroupMessages();
     }
 
     private void showVideoPreviewDialog(String videoPath) {
@@ -636,9 +995,51 @@ public class GroupChatActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(Menu menu) {
         menu.add(0, 4003, 0, "✨ Résumé IA du groupe (150 msgs)");
+        menu.add(0, 4004, 0, "🔍 Rechercher un message");
         menu.add(0, 4001, 0, "📞 Appel vocal de groupe");
         menu.add(0, 4002, 0, "📹 Appel vidéo de groupe");
         return true;
+    }
+
+    private void showSearchGroupMessageDialog() {
+        EditText input = new EditText(this);
+        input.setHint("Mot-clé ou texte...");
+        new AlertDialog.Builder(this)
+                .setTitle(getString(R.string.group_chat_search_title))
+                .setView(input)
+                .setPositiveButton("Rechercher", (dialog, which) -> {
+                    String query = input.getText().toString().trim().toLowerCase();
+                    if (query.isEmpty()) return;
+                    List<GroupMessage> matching = new ArrayList<>();
+                    for (int i = 0; i < messageList.size(); i++) {
+                        GroupMessage m = messageList.get(i);
+                        if (m.getMessage() != null && m.getMessage().toLowerCase().contains(query)) {
+                            matching.add(m);
+                        }
+                    }
+                    if (matching.isEmpty()) {
+                        Toasty.info(this, "Aucun message trouvé pour \"" + query + "\"", Toast.LENGTH_SHORT).show();
+                    } else {
+                        String[] titles = new String[matching.size()];
+                        for (int i = 0; i < matching.size(); i++) {
+                            GroupMessage m = matching.get(i);
+                            titles[i] = (m.getCreatedAt() != null ? m.getCreatedAt() : "") + " : " + m.getMessage();
+                        }
+                        new AlertDialog.Builder(this)
+                                .setTitle(getString(R.string.group_chat_results_format, matching.size()))
+                                .setItems(titles, (d, w) -> {
+                                    GroupMessage selected = matching.get(w);
+                                    int index = messageList.indexOf(selected);
+                                    if (index != -1) {
+                                        rvGroupMessages.smoothScrollToPosition(index);
+                                    }
+                                })
+                                .setNegativeButton("Fermer", null)
+                                .show();
+                    }
+                })
+                .setNegativeButton("Annuler", null)
+                .show();
     }
 
     @Override
@@ -649,24 +1050,22 @@ public class GroupChatActivity extends AppCompatActivity {
         } else if (item.getItemId() == 4003) {
             summarizeGroupWithAi();
             return true;
+        } else if (item.getItemId() == 4004) {
+            showSearchGroupMessageDialog();
+            return true;
         } else if (item.getItemId() == 4001) {
-            String groupName = currentGroup != null ? currentGroup.getName() : "Groupe";
-            Intent callIntent = new Intent(GroupChatActivity.this, CallActivity.class);
-            callIntent.putExtra("target_name", "Groupe: " + groupName);
-            callIntent.putExtra("is_video_call", false);
-            startActivity(callIntent);
+            Toasty.info(GroupChatActivity.this, "Appel vocal en configuration", Toast.LENGTH_SHORT).show();
             return true;
         } else if (item.getItemId() == 4002) {
-            String groupName = currentGroup != null ? currentGroup.getName() : "Groupe";
-            Intent callIntent = new Intent(GroupChatActivity.this, CallActivity.class);
-            callIntent.putExtra("target_name", "Groupe: " + groupName);
-            callIntent.putExtra("is_video_call", true);
-            startActivity(callIntent);
+            Toasty.info(GroupChatActivity.this, "Appel vidéo en configuration", Toast.LENGTH_SHORT).show();
             return true;
         }
         return super.onOptionsItemSelected(item);
     }
 
+    /**
+     * Résume les discussions du groupe en cours à l'aide de l'assistant IA (Gemini).
+     */
     private void summarizeGroupWithAi() {
         if (messageList == null || messageList.isEmpty()) {
             Toasty.info(this, "Aucun message à résumer dans ce groupe", Toasty.LENGTH_SHORT).show();
@@ -674,7 +1073,7 @@ public class GroupChatActivity extends AppCompatActivity {
         }
 
         List<String> formattedMsgs = new ArrayList<>();
-        for (td.teladoum.baobab.models.GroupMessage m : messageList) {
+        for (GroupMessage m : messageList) {
             if (m.getMessage() != null && !m.getMessage().trim().isEmpty()) {
                 String sender = m.getSenderName() != null ? m.getSenderName() : "Membre";
                 formattedMsgs.add(sender + ": " + m.getMessage());
@@ -685,8 +1084,8 @@ public class GroupChatActivity extends AppCompatActivity {
         GeminiHelper.summarizeChatMessages(this, formattedMsgs, new GeminiHelper.AiCallback() {
             @Override
             public void onSuccess(String result) {
-                new androidx.appcompat.app.AlertDialog.Builder(GroupChatActivity.this)
-                        .setTitle("✨ Résumé IA Groupe Gemini")
+                new AlertDialog.Builder(GroupChatActivity.this)
+                        .setTitle(getString(R.string.group_chat_ai_summary_title))
                         .setMessage(result)
                         .setPositiveButton("OK", null)
                         .show();
@@ -749,8 +1148,18 @@ public class GroupChatActivity extends AppCompatActivity {
             void onMessageLongClick(GroupMessage message);
         }
 
+        interface OnGroupMessageDoubleClickListener {
+            void onMessageDoubleClick(GroupMessage message);
+        }
+
+        private OnGroupMessageDoubleClickListener doubleClickListener;
+
         public void setOnGroupMessageLongClickListener(OnGroupMessageLongClickListener listener) {
             this.longClickListener = listener;
+        }
+
+        public void setOnGroupMessageDoubleClickListener(OnGroupMessageDoubleClickListener listener) {
+            this.doubleClickListener = listener;
         }
 
         public GroupMessageAdapter(List<GroupMessage> list,
@@ -796,7 +1205,43 @@ public class GroupChatActivity extends AppCompatActivity {
                 ImageUtils.loadProfileImage(holder.itemView.getContext(), msg.getSenderAvatar(), holder.imgSenderAvatar);
             }
 
-            // Image
+            // Call Message
+            if (msg.isCallMessage()) {
+                if (holder.layoutCallCardGroup != null) holder.layoutCallCardGroup.setVisibility(View.VISIBLE);
+                if (holder.imgGroupMessagePhoto != null) holder.imgGroupMessagePhoto.setVisibility(View.GONE);
+                if (holder.layoutGroupVideoContainer != null) holder.layoutGroupVideoContainer.setVisibility(View.GONE);
+                if (holder.layoutGroupFileContainer != null) holder.layoutGroupFileContainer.setVisibility(View.GONE);
+                if (holder.layoutAudioContainer != null) holder.layoutAudioContainer.setVisibility(View.GONE);
+                if (holder.tvGroupMessageText != null) holder.tvGroupMessageText.setVisibility(View.GONE);
+
+                android.content.Context ctx = holder.itemView.getContext();
+                if (holder.tvCallTitleGroup != null) {
+                    holder.tvCallTitleGroup.setText(msg.isVideoCall() ? ctx.getString(R.string.group_video_call) : ctx.getString(R.string.group_voice_call));
+                }
+                if (holder.tvCallDetailsGroup != null) {
+                    String status = msg.getCallStatus();
+                    if ("SUCCESS".equals(status)) {
+                        long secs = msg.getCallDurationSeconds();
+                        long mins = secs / 60;
+                        long remSecs = secs % 60;
+                        holder.tvCallDetailsGroup.setText(ctx.getString(R.string.call_duration_format, mins, remSecs));
+                    } else if ("MISSED".equals(status)) {
+                        holder.tvCallDetailsGroup.setText(ctx.getString(R.string.call_missed));
+                    } else {
+                        holder.tvCallDetailsGroup.setText(ctx.getString(R.string.toast_call_ended));
+                    }
+                }
+                if (holder.imgCallIconGroup != null) {
+                    holder.imgCallIconGroup.setImageResource(msg.isVideoCall() ? android.R.drawable.ic_menu_camera : android.R.drawable.ic_menu_call);
+                }
+                if (holder.btnCallbackGroup != null) {
+                    holder.btnCallbackGroup.setOnClickListener(v -> {
+                        Toasty.info(ctx, ctx.getString(R.string.callback_config_toast), Toast.LENGTH_SHORT).show();
+                    });
+                }
+            } else {
+                if (holder.layoutCallCardGroup != null) holder.layoutCallCardGroup.setVisibility(View.GONE);
+            }
             if (msg.getImagePath() != null && !msg.getImagePath().trim().isEmpty()) {
                 holder.imgGroupMessagePhoto.setVisibility(View.VISIBLE);
                 ImageUtils.loadFullImage(holder.itemView.getContext(), msg.getImagePath(), holder.imgGroupMessagePhoto);
@@ -850,7 +1295,54 @@ public class GroupChatActivity extends AppCompatActivity {
                 holder.tvGroupMessageText.setVisibility(View.GONE);
             }
 
+            // Quote Reply
+            if (holder.layoutQuoteContainer != null && holder.txtReplyQuote != null && holder.txtQuotedMessage != null) {
+                if (msg.getReplyToText() != null && !msg.getReplyToText().trim().isEmpty()) {
+                    holder.layoutQuoteContainer.setVisibility(View.VISIBLE);
+                    if (isMe) {
+                        holder.layoutQuoteContainer.setBackgroundResource(R.drawable.bg_quote_sent);
+                        holder.txtReplyQuote.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.white));
+                        holder.txtQuotedMessage.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.white));
+                    } else {
+                        holder.layoutQuoteContainer.setBackgroundResource(R.drawable.bg_quote_received);
+                        holder.txtReplyQuote.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.chat_quote_text_dark));
+                        holder.txtQuotedMessage.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.chat_quote_text_dark));
+                    }
+
+                    String quoted = msg.getReplyToText();
+                    String replyUser = isMe ? "Vous" : (msg.getSenderName() != null ? msg.getSenderName() : "Membre");
+                    String citedSnippet = quoted;
+                    if (quoted.contains(" : ")) {
+                        String[] parts = quoted.split(" : ", 2);
+                        citedSnippet = parts[1];
+                    }
+                    String mention = isMe ? "Vous avez répondu" : (replyUser + " a répondu");
+                    holder.txtReplyQuote.setText("↩ " + mention);
+                    holder.txtQuotedMessage.setText(citedSnippet);
+                } else {
+                    holder.layoutQuoteContainer.setVisibility(View.GONE);
+                }
+            }
+
             holder.tvGroupMessageTime.setText(msg.getCreatedAt() != null ? msg.getCreatedAt() : "");
+
+            if (msg.getReaction() != null && !msg.getReaction().trim().isEmpty()) {
+                holder.txtReactionBadge.setVisibility(View.VISIBLE);
+                holder.txtReactionBadge.setText(msg.getReaction());
+            } else {
+                holder.txtReactionBadge.setVisibility(View.GONE);
+            }
+
+            final long[] lastClickTime = {0};
+            holder.itemView.setOnClickListener(v -> {
+                long clickTime = System.currentTimeMillis();
+                if (clickTime - lastClickTime[0] < 300) {
+                    if (doubleClickListener != null) {
+                        doubleClickListener.onMessageDoubleClick(msg);
+                    }
+                }
+                lastClickTime[0] = clickTime;
+            });
 
             // Like / Long Press Reaction
             holder.layoutBubble.setOnLongClickListener(v -> {
@@ -886,6 +1378,15 @@ public class GroupChatActivity extends AppCompatActivity {
             TextView tvAudioDuration;
             TextView tvGroupMessageText;
             TextView tvGroupMessageTime;
+            TextView txtReactionBadge;
+            View layoutQuoteContainer;
+            TextView txtReplyQuote;
+            TextView txtQuotedMessage;
+            View layoutCallCardGroup;
+            ImageView imgCallIconGroup;
+            TextView tvCallTitleGroup;
+            TextView tvCallDetailsGroup;
+            Button btnCallbackGroup;
 
             public ViewHolder(@NonNull View itemView) {
                 super(itemView);
@@ -898,11 +1399,20 @@ public class GroupChatActivity extends AppCompatActivity {
                 imgGroupVideoThumbnail = itemView.findViewById(R.id.imgVideoThumbnail);
                 layoutGroupFileContainer = itemView.findViewById(R.id.layoutGroupFileContainer);
                 tvGroupFileName = itemView.findViewById(R.id.tvGroupFileName);
-                layoutAudioContainer = itemView.findViewById(R.id.layoutAudioContainer);
+                layoutAudioContainer = itemView.findViewById(R.id.layoutAudio);
                 ibAudioPlay = itemView.findViewById(R.id.ibAudioPlay);
                 tvAudioDuration = itemView.findViewById(R.id.tvAudioDuration);
                 tvGroupMessageText = itemView.findViewById(R.id.tvGroupMessageText);
                 tvGroupMessageTime = itemView.findViewById(R.id.tvGroupMessageTime);
+                txtReactionBadge = itemView.findViewById(R.id.txtReactionBadge);
+                layoutQuoteContainer = itemView.findViewById(R.id.layoutQuoteContainer);
+                txtReplyQuote = itemView.findViewById(R.id.txtReplyQuote);
+                txtQuotedMessage = itemView.findViewById(R.id.txtQuotedMessage);
+                layoutCallCardGroup = itemView.findViewById(R.id.layoutCallCardGroup);
+                imgCallIconGroup = itemView.findViewById(R.id.imgCallIconGroup);
+                tvCallTitleGroup = itemView.findViewById(R.id.tvCallTitleGroup);
+                tvCallDetailsGroup = itemView.findViewById(R.id.tvCallDetailsGroup);
+                btnCallbackGroup = itemView.findViewById(R.id.btnCallbackGroup);
             }
         }
     }

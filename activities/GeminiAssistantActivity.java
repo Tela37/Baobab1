@@ -10,7 +10,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ProgressBar;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -20,7 +19,6 @@ import androidx.core.view.WindowInsetsControllerCompat;
 
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.helpers.AdMobManager;
 import td.teladoum.baobab.helpers.GeminiHelper;
 
 /**
@@ -34,27 +32,17 @@ public class GeminiAssistantActivity extends AppCompatActivity {
     private View cardResult;
     private TextView tvAiResult;
 
+    /**
+     * Point d'entrée de l'assistant IA Gemini : initialisation des vues et configuration
+     * du bouton de génération de contenu.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_gemini_assistant);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -80,34 +68,19 @@ public class GeminiAssistantActivity extends AppCompatActivity {
         Button btnQuickService = findViewById(R.id.btnQuickService);
 
         if (btnQuickSale != null) {
-            btnQuickSale.setOnClickListener(v -> etAiPrompt.setText("Rédige une annonce de vente très attrayante pour un téléphone Samsung en parfait état à N'Djamena."));
+            btnQuickSale.setOnClickListener(v -> etAiPrompt.setText(getString(R.string.gemini_prompt_sale)));
         }
         if (btnQuickPost != null) {
-            btnQuickPost.setOnClickListener(v -> etAiPrompt.setText("Rédige une publication engageante pour partager mes salutations et mes projets avec mes amis sur BaobabTD."));
+            btnQuickPost.setOnClickListener(v -> etAiPrompt.setText(getString(R.string.gemini_prompt_post)));
         }
         if (btnQuickService != null) {
-            btnQuickService.setOnClickListener(v -> etAiPrompt.setText("Rédige une offre de service professionnelle en électricité et dépannage à domicile à Moundou."));
+            btnQuickService.setOnClickListener(v -> etAiPrompt.setText(getString(R.string.gemini_prompt_service)));
         }
 
         Button btnGenerate = findViewById(R.id.btnGenerateAi);
         if (btnGenerate != null) {
             btnGenerate.setOnClickListener(v -> generateAiContent());
         }
-
-        Button btnRewardedAdBoost = findViewById(R.id.btnRewardedAdBoost);
-        if (btnRewardedAdBoost != null) {
-            btnRewardedAdBoost.setOnClickListener(v -> {
-                AdMobManager.showRewardedAd(this, rewardItem -> {
-                    Toasty.success(this, "Récompense obtenue ! Générations IA illimitées débloquées 🎉", Toast.LENGTH_LONG).show();
-                    etAiPrompt.setText("Rédige un contenu ultra-professionnel et persuasif pour : ");
-                }, () -> {
-                    // Si l'utilisateur ferme ou annule
-                });
-            });
-        }
-
-        AdMobManager.preloadRewardedAd(this);
-        AdMobManager.preloadInterstitialAd(this);
 
         Button btnCopy = findViewById(R.id.btnCopyResult);
         if (btnCopy != null) {
@@ -121,10 +94,13 @@ public class GeminiAssistantActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Envoie le prompt à l'assistant Gemini et affiche le résultat généré.
+     */
     private void generateAiContent() {
         String prompt = etAiPrompt.getText().toString().trim();
         if (prompt.isEmpty()) {
-            Toasty.warning(this, "Veuillez saisir votre demande ou sujet", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.toast_enter_prompt), Toasty.LENGTH_SHORT).show();
             return;
         }
 
@@ -142,20 +118,23 @@ public class GeminiAssistantActivity extends AppCompatActivity {
             @Override
             public void onError(String error) {
                 if (progressLoading != null) progressLoading.setVisibility(View.GONE);
-                Toasty.error(GeminiAssistantActivity.this, "Erreur IA : " + error, Toasty.LENGTH_SHORT).show();
+                Toasty.error(GeminiAssistantActivity.this, getString(R.string.toast_ai_error, error), Toasty.LENGTH_SHORT).show();
             }
         });
     }
 
+    /**
+     * Copie le texte généré par l'IA dans le presse-papiers du système.
+     */
     private void copyResultToClipboard() {
         String text = tvAiResult != null ? tvAiResult.getText().toString() : "";
         if (text.isEmpty()) return;
 
         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
-        ClipData clip = ClipData.newPlainText("IA Gemini", text);
+        ClipData clip = ClipData.newPlainText(getString(R.string.clipboard_label_gemini), text);
         if (clipboard != null) {
             clipboard.setPrimaryClip(clip);
-            Toasty.success(this, "Texte copié dans le presse-papier ! 📋", Toasty.LENGTH_SHORT).show();
+            Toasty.success(this, getString(R.string.toast_text_copied), Toasty.LENGTH_SHORT).show();
         }
     }
 

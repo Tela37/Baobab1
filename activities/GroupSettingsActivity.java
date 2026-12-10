@@ -1,5 +1,6 @@
 package td.teladoum.baobab.activities;
 
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.MenuItem;
@@ -29,6 +30,7 @@ import java.util.List;
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.models.Group;
+import td.teladoum.baobab.models.GroupInfo;
 import td.teladoum.baobab.models.User;
 import td.teladoum.baobab.repositories.FriendRepository;
 import td.teladoum.baobab.repositories.GroupRepository;
@@ -37,22 +39,37 @@ import td.teladoum.baobab.utils.SessionManager;
 
 /**
  * Écran de modification et paramétrage du groupe.
- * Permet à l'administrateur de modifier le nom, de gérer les membres (suppression/ajout depuis la liste d'amis)
- * et de VERROUILLER ou RÉACTIVER le groupe.
+ * Gère les informations du groupe (nom, nombre total de membres, règles),
+ * les droits administrateur (verrouiller, déverrouiller, bloquer les conversations),
+ * et permet aux membres de quitter ou de signaler le groupe.
  */
 public class GroupSettingsActivity extends AppCompatActivity {
+
+    private TextView tvTotalMembersCount;
+    private TextView tvGroupRules;
+    private LinearLayout layoutRulesEditSection;
+    private EditText etEditGroupRules;
+    private Button btnSaveGroupRules;
 
     private EditText etEditGroupName;
     private Button btnSaveGroupName;
 
     private LinearLayout layoutLockSection;
     private SwitchMaterial switchLockGroup;
+
+    private LinearLayout layoutBlockSection;
+    private SwitchMaterial switchBlockGroup;
+    private View dividerBlock;
+
     private LinearLayout layoutVoiceSection;
     private SwitchMaterial switchVoiceGroup;
 
     private RecyclerView rvGroupMembers;
     private Button btnAddMoreFriends;
     private Button btnClearGroupChat;
+
+    private Button btnLeaveGroup;
+    private Button btnReportGroup;
 
     private GroupRepository groupRepository;
     private FriendRepository friendRepository;
@@ -68,27 +85,14 @@ public class GroupSettingsActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_group_settings);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
-            // true = icônes sombres (pour fond clair), false = icônes blanches (pour fond sombre)
             controller.setAppearanceLightStatusBars(true);
             controller.setAppearanceLightNavigationBars(true);
         }
@@ -111,15 +115,32 @@ public class GroupSettingsActivity extends AppCompatActivity {
         loadGroupData();
 
         btnSaveGroupName.setOnClickListener(v -> saveGroupName());
+        btnSaveGroupRules.setOnClickListener(v -> saveGroupRules());
         btnAddMoreFriends.setOnClickListener(v -> showAddFriendsDialog());
+        btnLeaveGroup.setOnClickListener(v -> leaveGroupAction());
+        btnReportGroup.setOnClickListener(v -> reportGroupAction());
     }
 
+    /**
+     * Initialise et lie les vues graphiques des paramètres et configurations du groupe.
+     */
     private void initViews() {
+        tvTotalMembersCount = findViewById(R.id.tvTotalMembersCount);
+        tvGroupRules = findViewById(R.id.tvGroupRules);
+        layoutRulesEditSection = findViewById(R.id.layoutRulesEditSection);
+        etEditGroupRules = findViewById(R.id.etEditGroupRules);
+        btnSaveGroupRules = findViewById(R.id.btnSaveGroupRules);
+
         etEditGroupName = findViewById(R.id.etEditGroupName);
         btnSaveGroupName = findViewById(R.id.btnSaveGroupName);
 
         layoutLockSection = findViewById(R.id.layoutLockSection);
         switchLockGroup = findViewById(R.id.switchLockGroup);
+
+        layoutBlockSection = findViewById(R.id.layoutBlockSection);
+        switchBlockGroup = findViewById(R.id.switchBlockGroup);
+        dividerBlock = findViewById(R.id.dividerBlock);
+
         layoutVoiceSection = findViewById(R.id.layoutVoiceSection);
         switchVoiceGroup = findViewById(R.id.switchVoiceGroup);
 
@@ -127,31 +148,81 @@ public class GroupSettingsActivity extends AppCompatActivity {
         btnAddMoreFriends = findViewById(R.id.btnAddMoreFriends);
         btnClearGroupChat = findViewById(R.id.btnClearGroupChat);
 
+        btnLeaveGroup = findViewById(R.id.btnLeaveGroup);
+        btnReportGroup = findViewById(R.id.btnReportGroup);
+
         btnClearGroupChat.setOnClickListener(v -> clearGroupHistory());
     }
 
+    /**
+     * Efface l'historique complet des messages de ce groupe.
+     */
     private void clearGroupHistory() {
         new AlertDialog.Builder(this)
-                .setTitle("Effacer l'historique 🗑️")
-                .setMessage("Voulez-vous vraiment effacer tous les messages de ce groupe ?")
-                .setPositiveButton("Effacer", (dialog, which) -> {
+                .setTitle(R.string.group_settings_clear_history_title)
+                .setMessage(R.string.group_settings_clear_history_msg)
+                .setPositiveButton(R.string.group_settings_btn_clear, (dialog, which) -> {
                     boolean cleared = groupRepository.clearGroupMessages(groupId);
                     if (cleared) {
-                        Toasty.success(this, "Historique du groupe effacé", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.group_settings_history_cleared_toast), Toasty.LENGTH_SHORT).show();
                     } else {
-                        Toasty.error(this, "Erreur lors de l'effacement", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(this, getString(R.string.group_settings_clear_error_toast), Toasty.LENGTH_SHORT).show();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
+    /**
+     * Configure le RecyclerView pour afficher la liste des membres du groupe.
+     */
     private void setupRecyclerView() {
         rvGroupMembers.setLayoutManager(new LinearLayoutManager(this));
-        memberAdapter = new MemberAdapter(memberList, isAdmin, userToRemove -> removeMember(userToRemove));
+        memberAdapter = new MemberAdapter(memberList, isAdmin, currentGroup != null ? currentGroup.getCreatorId() : -1, new MemberAdapter.OnMemberClickListener() {
+            @Override
+            public void onMemberClick(User user) {
+                showWhatsAppMemberOptions(user);
+            }
+
+            @Override
+            public void onRemoveClick(User user) {
+                removeMember(user);
+            }
+        });
         rvGroupMembers.setAdapter(memberAdapter);
     }
 
+    /**
+     * Affiche les options de contact WhatsApp pour un membre du groupe sélectionné.
+     */
+    private void showWhatsAppMemberOptions(User user) {
+        if (!isAdmin) return;
+        boolean isCreator = currentGroup != null && user.getId() == currentGroup.getCreatorId();
+
+        CharSequence[] options;
+        if (isCreator) {
+            options = new CharSequence[]{getString(R.string.group_settings_view_profile)};
+        } else {
+            options = new CharSequence[]{getString(R.string.group_settings_view_profile), getString(R.string.group_settings_remove_from_group)};
+        }
+
+        new AlertDialog.Builder(this)
+                .setTitle(user.getName())
+                .setItems(options, (dialog, which) -> {
+                    if (which == 0) {
+                        Intent intent = new Intent(this, UserPageActivity.class);
+                        intent.putExtra("user_id", user.getId());
+                        startActivity(intent);
+                    } else if (which == 1 && !isCreator) {
+                        removeMember(user);
+                    }
+                })
+                .show();
+    }
+
+    /**
+     * Charge les données et configurations du groupe (nom, règles, verrouillage, blocage, audio).
+     */
     private void loadGroupData() {
         currentGroup = groupRepository.getGroupById(groupId);
         if (currentGroup == null) {
@@ -159,59 +230,92 @@ public class GroupSettingsActivity extends AppCompatActivity {
             return;
         }
 
-        isAdmin = groupRepository.isUserAdmin(groupId, currentUserId);
+        GroupInfo groupInfo = groupRepository.getGroupInfo(groupId, currentUserId);
+        if (groupInfo == null) {
+            finish();
+            return;
+        }
+
+        isAdmin = groupInfo.isAdmin();
 
         etEditGroupName.setText(currentGroup.getName());
+        tvTotalMembersCount.setText(getString(R.string.total_members_format, groupInfo.getTotalMembers()));
+        tvGroupRules.setText(groupInfo.getGroupRules());
 
         if (isAdmin) {
             layoutLockSection.setVisibility(View.VISIBLE);
+            layoutBlockSection.setVisibility(View.VISIBLE);
+            dividerBlock.setVisibility(View.VISIBLE);
             layoutVoiceSection.setVisibility(View.VISIBLE);
             btnSaveGroupName.setVisibility(View.VISIBLE);
             btnAddMoreFriends.setVisibility(View.VISIBLE);
+            layoutRulesEditSection.setVisibility(View.VISIBLE);
+            btnClearGroupChat.setVisibility(View.VISIBLE);
             etEditGroupName.setEnabled(true);
+            etEditGroupRules.setText(groupInfo.getGroupRules());
 
             switchLockGroup.setOnCheckedChangeListener(null);
-            switchLockGroup.setChecked(currentGroup.isLocked());
+            switchLockGroup.setChecked(groupInfo.isLocked());
             switchLockGroup.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 boolean success = groupRepository.setGroupLocked(groupId, isChecked);
                 if (success) {
-                    String statusMsg = isChecked ? "Groupe verrouillé 🔒" : "Groupe réactivé / déverrouillé 🔓";
-                    Toasty.info(this, statusMsg, Toasty.LENGTH_SHORT).show();
+                    Toasty.info(this, isChecked ? getString(R.string.group_settings_locked_toast) : getString(R.string.group_settings_unlocked_toast), Toasty.LENGTH_SHORT).show();
                 } else {
-                    Toasty.error(this, "Erreur lors du changement d'état", Toasty.LENGTH_SHORT).show();
+                    Toasty.error(this, getString(R.string.group_settings_state_error_toast), Toasty.LENGTH_SHORT).show();
+                }
+            });
+
+            switchBlockGroup.setOnCheckedChangeListener(null);
+            switchBlockGroup.setChecked(groupInfo.isBlocked());
+            switchBlockGroup.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                boolean success = groupRepository.setGroupBlocked(groupId, isChecked);
+                if (success) {
+                    Toasty.info(this, isChecked ? getString(R.string.group_settings_conv_blocked_toast) : getString(R.string.group_settings_conv_unlocked_toast), Toasty.LENGTH_SHORT).show();
+                } else {
+                    Toasty.error(this, getString(R.string.group_settings_conv_block_error_toast), Toasty.LENGTH_SHORT).show();
                 }
             });
 
             switchVoiceGroup.setOnCheckedChangeListener(null);
-            switchVoiceGroup.setChecked(currentGroup.isVoiceEnabled());
+            switchVoiceGroup.setChecked(groupInfo.isVoiceEnabled());
             switchVoiceGroup.setOnCheckedChangeListener((buttonView, isChecked) -> {
                 boolean success = groupRepository.setGroupVoiceEnabled(groupId, isChecked);
                 if (success) {
-                    Toasty.info(this, isChecked ? "Messages vocaux activés 🎙️" : "Messages vocaux désactivés 🔇", Toasty.LENGTH_SHORT).show();
-                } else {
-                    Toasty.error(this, "Erreur lors du changement d'état vocal", Toasty.LENGTH_SHORT).show();
+                    Toasty.info(this, isChecked ? getString(R.string.group_settings_voice_enabled_toast) : getString(R.string.group_settings_voice_disabled_toast), Toasty.LENGTH_SHORT).show();
                 }
             });
         } else {
             layoutLockSection.setVisibility(View.GONE);
+            layoutBlockSection.setVisibility(View.GONE);
+            dividerBlock.setVisibility(View.GONE);
             layoutVoiceSection.setVisibility(View.GONE);
             btnSaveGroupName.setVisibility(View.GONE);
             btnAddMoreFriends.setVisibility(View.GONE);
+            layoutRulesEditSection.setVisibility(View.GONE);
+            btnClearGroupChat.setVisibility(View.GONE);
             etEditGroupName.setEnabled(false);
         }
 
         loadMembers();
     }
 
+    /**
+     * Charge et met à jour la liste des membres du groupe.
+     */
     private void loadMembers() {
         List<User> list = groupRepository.getGroupMembers(groupId);
         memberList.clear();
         memberList.addAll(list);
         memberAdapter.setIsAdmin(isAdmin);
+        memberAdapter.setCreatorId(currentGroup != null ? currentGroup.getCreatorId() : -1);
         memberAdapter.notifyDataSetChanged();
     }
 
+    /**
+     * Enregistre le nouveau nom du groupe modifié par l'administrateur.
+     */
     private void saveGroupName() {
+        if (!isAdmin) return;
         String newName = etEditGroupName.getText().toString().trim();
         if (newName.isEmpty()) {
             etEditGroupName.setError(getString(R.string.error_name_required));
@@ -220,38 +324,98 @@ public class GroupSettingsActivity extends AppCompatActivity {
 
         boolean updated = groupRepository.updateGroupName(groupId, newName);
         if (updated) {
-            Toasty.success(this, "Nom du groupe mis à jour", Toasty.LENGTH_SHORT).show();
+            Toasty.success(this, getString(R.string.group_settings_name_updated_toast), Toasty.LENGTH_SHORT).show();
         } else {
-            Toasty.error(this, "Erreur lors de la mise à jour", Toasty.LENGTH_SHORT).show();
+            Toasty.error(this, getString(R.string.group_settings_update_error_toast), Toasty.LENGTH_SHORT).show();
         }
+    }
+
+    /**
+     * Enregistre les nouvelles règles du groupe modifiées par l'administrateur.
+     */
+    private void saveGroupRules() {
+        if (!isAdmin) return;
+        String rules = etEditGroupRules.getText().toString().trim();
+        boolean success = groupRepository.setGroupRules(groupId, rules);
+        if (success) {
+            Toasty.success(this, getString(R.string.group_settings_rules_updated_toast), Toasty.LENGTH_SHORT).show();
+            tvGroupRules.setText(rules.isEmpty() ? getString(R.string.group_settings_no_rules) : rules);
+        } else {
+            Toasty.error(this, getString(R.string.group_settings_rules_error_toast), Toasty.LENGTH_SHORT).show();
+        }
+    }
+
+    /**
+     * Permet à l'utilisateur de quitter le groupe.
+     */
+    private void leaveGroupAction() {
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_title_leave_group)
+                .setMessage(R.string.dialog_msg_leave_group)
+                .setPositiveButton(R.string.group_settings_btn_leave, (dialog, which) -> {
+                    boolean left = groupRepository.leaveGroup(groupId, currentUserId);
+                    if (left) {
+                        Toasty.success(this, getString(R.string.group_settings_left_toast), Toasty.LENGTH_SHORT).show();
+                        finish();
+                    } else {
+                        Toasty.error(this, getString(R.string.group_settings_action_error_toast), Toasty.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
+    }
+
+    /**
+     * Permet de signaler le groupe pour non-respect des règles.
+     */
+    private void reportGroupAction() {
+        final EditText input = new EditText(this);
+        input.setHint(R.string.group_settings_report_hint);
+        new AlertDialog.Builder(this)
+                .setTitle(R.string.dialog_title_report_group)
+                .setView(input)
+                .setPositiveButton(R.string.group_settings_btn_report, (dialog, which) -> {
+                    String reason = input.getText().toString().trim();
+                    boolean reported = groupRepository.reportGroup(groupId, currentUserId, reason.isEmpty() ? getString(R.string.group_settings_default_report_reason) : reason);
+                    if (reported) {
+                        Toasty.success(this, getString(R.string.group_settings_reported_toast), Toasty.LENGTH_SHORT).show();
+                    } else {
+                        Toasty.error(this, getString(R.string.group_settings_report_error_toast), Toasty.LENGTH_SHORT).show();
+                    }
+                })
+                .setNegativeButton(R.string.cancel, null)
+                .show();
     }
 
     private void removeMember(User user) {
         if (!isAdmin) return;
         if (user.getId() == currentUserId) {
-            Toasty.warning(this, "Vous êtes l'administrateur du groupe", Toasty.LENGTH_SHORT).show();
+            Toasty.warning(this, getString(R.string.group_settings_you_are_admin_toast), Toasty.LENGTH_SHORT).show();
             return;
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Retirer du groupe")
-                .setMessage("Voulez-vous retirer " + user.getName() + " du groupe ?")
-                .setPositiveButton("Retirer", (dialog, which) -> {
+                .setTitle(R.string.dialog_title_remove_from_group)
+                .setMessage(getString(R.string.dialog_msg_remove_from_group, user.getName()))
+                .setPositiveButton(R.string.group_settings_btn_remove, (dialog, which) -> {
                     boolean removed = groupRepository.removeMemberFromGroup(groupId, user.getId());
                     if (removed) {
-                        Toasty.success(this, user.getName() + " retiré du groupe", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.group_settings_member_removed_toast, user.getName()), Toasty.LENGTH_SHORT).show();
                         loadMembers();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
+    /**
+     * Affiche la boîte de dialogue pour ajouter de nouveaux amis au groupe.
+     */
     private void showAddFriendsDialog() {
+        if (!isAdmin) return;
         List<User> myFriends = friendRepository.getFriendsList(currentUserId, "");
         List<User> friendsToAdd = new ArrayList<>();
 
-        // Filtrer pour ne garder que les amis qui ne sont pas encore dans le groupe
         for (User friend : myFriends) {
             boolean alreadyInGroup = false;
             for (User member : memberList) {
@@ -266,7 +430,7 @@ public class GroupSettingsActivity extends AppCompatActivity {
         }
 
         if (friendsToAdd.isEmpty()) {
-            Toasty.info(this, "Tous vos amis sont déjà dans le groupe", Toasty.LENGTH_SHORT).show();
+            Toasty.info(this, getString(R.string.group_settings_all_friends_in_group_toast), Toasty.LENGTH_SHORT).show();
             return;
         }
 
@@ -278,9 +442,9 @@ public class GroupSettingsActivity extends AppCompatActivity {
         }
 
         new AlertDialog.Builder(this)
-                .setTitle("Ajouter des amis au groupe 👥")
+                .setTitle(R.string.dialog_title_add_friends_group)
                 .setMultiChoiceItems(friendNames, checkedItems, (dialog, which, isChecked) -> checkedItems[which] = isChecked)
-                .setPositiveButton("Ajouter", (dialog, which) -> {
+                .setPositiveButton(R.string.group_settings_btn_add, (dialog, which) -> {
                     int addedCount = 0;
                     for (int i = 0; i < friendsToAdd.size(); i++) {
                         if (checkedItems[i]) {
@@ -289,11 +453,11 @@ public class GroupSettingsActivity extends AppCompatActivity {
                         }
                     }
                     if (addedCount > 0) {
-                        Toasty.success(this, addedCount + " ami(s) ajouté(s) au groupe", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.group_settings_friends_added_toast, addedCount), Toasty.LENGTH_SHORT).show();
                         loadMembers();
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -310,20 +474,27 @@ public class GroupSettingsActivity extends AppCompatActivity {
 
         private final List<User> list;
         private boolean isAdmin;
-        private final OnRemoveClickListener removeClickListener;
+        private int creatorId;
+        private final OnMemberClickListener listener;
 
-        interface OnRemoveClickListener {
+        interface OnMemberClickListener {
+            void onMemberClick(User user);
             void onRemoveClick(User user);
         }
 
-        public MemberAdapter(List<User> list, boolean isAdmin, OnRemoveClickListener removeClickListener) {
+        public MemberAdapter(List<User> list, boolean isAdmin, int creatorId, OnMemberClickListener listener) {
             this.list = list;
             this.isAdmin = isAdmin;
-            this.removeClickListener = removeClickListener;
+            this.creatorId = creatorId;
+            this.listener = listener;
         }
 
         public void setIsAdmin(boolean isAdmin) {
             this.isAdmin = isAdmin;
+        }
+
+        public void setCreatorId(int creatorId) {
+            this.creatorId = creatorId;
         }
 
         @NonNull
@@ -336,17 +507,21 @@ public class GroupSettingsActivity extends AppCompatActivity {
         @Override
         public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
             User user = list.get(position);
-            holder.tvFriendName.setText(user.getName());
+            boolean isCreator = (user.getId() == creatorId);
+            String displayName = user.getName() + (isCreator ? holder.itemView.getContext().getString(R.string.group_member_admin_creator_suffix) : "");
+            holder.tvFriendName.setText(displayName);
             ImageUtils.loadProfileImage(holder.itemView.getContext(), user.getProfileImage(), holder.imgFriendAvatar);
 
             holder.cbSelectFriend.setVisibility(View.GONE);
 
-            if (isAdmin) {
+            if (isAdmin && !isCreator) {
                 holder.ibRemoveMember.setVisibility(View.VISIBLE);
-                holder.ibRemoveMember.setOnClickListener(v -> removeClickListener.onRemoveClick(user));
+                holder.ibRemoveMember.setOnClickListener(v -> listener.onRemoveClick(user));
             } else {
                 holder.ibRemoveMember.setVisibility(View.GONE);
             }
+
+            holder.itemView.setOnClickListener(v -> listener.onMemberClick(user));
         }
 
         @Override
@@ -370,4 +545,3 @@ public class GroupSettingsActivity extends AppCompatActivity {
         }
     }
 }
-

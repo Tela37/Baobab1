@@ -1,5 +1,6 @@
 package td.teladoum.baobab.activities;
 
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.widget.ArrayAdapter;
@@ -13,14 +14,14 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.bumptech.glide.Glide;
 import com.canhub.cropper.CropImageContract;
 import com.canhub.cropper.CropImageContractOptions;
 import com.canhub.cropper.CropImageOptions;
-import com.canhub.cropper.CropImageView;
 
 import javax.inject.Inject;
-import dagger.hilt.android.AndroidEntryPoint;
 
+import dagger.hilt.android.AndroidEntryPoint;
 import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.models.Institution;
@@ -51,41 +52,80 @@ public class CreateInstitutionActivity extends AppCompatActivity {
                 }
             });
 
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        CropImageOptions options = ImageUtils.getDefaultCropImageOptions();
+                        options.aspectRatioX = 1;
+                        options.aspectRatioY = 1;
+                        options.fixAspectRatio = true;
+                        imageCropperLauncher.launch(new CropImageContractOptions(uri, options));
+                    }
+                }
+            });
+
+    /**
+     * Point d'entrée de l'activité de création d'institution : initialisation des vues,
+     * configuration du logo et du spinner de type.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+     //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_create_institution);
 
         viewModel = new ViewModelProvider(this).get(InstitutionViewModel.class);
 
-        Toolbar toolbar = findViewById(R.id.toolbar);
+        Toolbar toolbar = findViewById(R.id.toolbarCreateInstitution);
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         toolbar.setNavigationOnClickListener(v -> finish());
 
         imgLogo = findViewById(R.id.imgInstitutionLogo);
         Button btnSelectLogo = findViewById(R.id.btnSelectLogo);
-        etName = findViewById(R.id.etName);
-        etCity = findViewById(R.id.etCity);
-        etAddress = findViewById(R.id.etAddress);
-        etPhone = findViewById(R.id.etPhone);
-        etEmail = findViewById(R.id.etEmail);
-        etDescription = findViewById(R.id.etDescription);
-        spinnerType = findViewById(R.id.spinnerType);
+        etName = findViewById(R.id.etInstitutionName);
+        etCity = findViewById(R.id.etInstitutionCity);
+        etAddress = findViewById(R.id.etInstitutionAddress);
+        etPhone = findViewById(R.id.etInstitutionPhone);
+        etEmail = findViewById(R.id.etInstitutionEmail);
+        etDescription = findViewById(R.id.etInstitutionDescription);
+        spinnerType = findViewById(R.id.spinnerInstitutionType);
         Button btnSubmit = findViewById(R.id.btnSubmitInstitution);
 
-        String[] types = {"École", "Collège", "Lycée", "Université", "Institut Supérieur", "Centre de Formation"};
+        String[] types = getResources().getStringArray(R.array.institution_types);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, types);
         spinnerType.setAdapter(adapter);
 
+        Institution editingInstitution = (Institution) getIntent().getSerializableExtra("institution");
+        if (editingInstitution != null) {
+            toolbar.setTitle(R.string.title_edit_institution);
+            etName.setText(editingInstitution.getName());
+            etCity.setText(editingInstitution.getCity());
+            etAddress.setText(editingInstitution.getAddress());
+            etPhone.setText(editingInstitution.getPhone());
+            etEmail.setText(editingInstitution.getEmail());
+            etDescription.setText(editingInstitution.getDescription());
+            logoPath = editingInstitution.getLogoUrl() != null ? editingInstitution.getLogoUrl() : "";
+            if (logoPath != null && !logoPath.isEmpty() && imgLogo != null) {
+                Glide.with(this).load(logoPath).placeholder(R.drawable.ic_baobab_logo).into(imgLogo);
+            }
+            if (editingInstitution.getType() != null) {
+                for (int i = 0; i < types.length; i++) {
+                    if (types[i].equalsIgnoreCase(editingInstitution.getType())) {
+                        spinnerType.setSelection(i);
+                        break;
+                    }
+                }
+            }
+            btnSubmit.setText(R.string.update);
+        }
+
         btnSelectLogo.setOnClickListener(v -> {
-            CropImageOptions options = new CropImageOptions();
-            options.guidelines = CropImageView.Guidelines.ON;
-            options.aspectRatioX = 1;
-            options.aspectRatioY = 1;
-            options.fixAspectRatio = true;
-            imageCropperLauncher.launch(new CropImageContractOptions(null, options));
+            Intent intent = new Intent(Intent.ACTION_PICK);
+            intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+            directGalleryLauncher.launch(intent);
         });
 
         btnSubmit.setOnClickListener(v -> {
@@ -98,20 +138,85 @@ public class CreateInstitutionActivity extends AppCompatActivity {
             String type = spinnerType.getSelectedItem().toString();
 
             if (name.isEmpty() || city.isEmpty()) {
-                Toasty.error(this, "Veuillez remplir le nom et la ville", Toasty.LENGTH_SHORT).show();
+                Toasty.error(this, getString(R.string.toast_fill_name_city), Toasty.LENGTH_SHORT).show();
                 return;
             }
 
+            setFieldsInteractable(false);
+            btnSubmit.setEnabled(false);
+
             String userId = sessionManager != null ? String.valueOf(sessionManager.getUserId()) : "admin";
 
-            Institution institution = new Institution(
-                    null, name, type, city, desc, logoPath, "", address, phone, email, userId, System.currentTimeMillis()
-            );
+            if (editingInstitution != null) {
+                editingInstitution.setName(name);
+                editingInstitution.setCity(city);
+                editingInstitution.setAddress(address);
+                editingInstitution.setPhone(phone);
+                editingInstitution.setEmail(email);
+                editingInstitution.setDescription(desc);
+                editingInstitution.setType(type);
+                if (logoPath != null && !logoPath.isEmpty()) {
+                    editingInstitution.setLogoUrl(logoPath);
+                }
+                viewModel.updateInstitution(editingInstitution, () -> {
+                    Toasty.success(this, getString(R.string.toast_institution_updated), Toasty.LENGTH_SHORT).show();
+                    finish();
+                }, () -> {
+                    setFieldsInteractable(true);
+                    btnSubmit.setEnabled(true);
+                    Toasty.error(this, getString(R.string.toast_update_error), Toasty.LENGTH_SHORT).show();
+                });
+            } else {
+                Institution institution = new Institution(
+                        null, name, type, city, desc, logoPath, "", address, phone, email, userId, System.currentTimeMillis()
+                );
 
-            viewModel.createInstitution(institution, () -> {
-                Toasty.success(this, "Page officielle créée avec succès !", Toasty.LENGTH_SHORT).show();
-                finish();
-            }, () -> Toasty.error(this, "Erreur lors de la création", Toasty.LENGTH_SHORT).show());
+                viewModel.createInstitution(institution, () -> {
+                    Toasty.success(this, getString(R.string.toast_institution_created), Toasty.LENGTH_SHORT).show();
+                    finish();
+                }, () -> {
+                    setFieldsInteractable(true);
+                    btnSubmit.setEnabled(true);
+                    Toasty.error(this, getString(R.string.toast_creation_error), Toasty.LENGTH_SHORT).show();
+                });
+            }
         });
+    }
+
+    /**
+     * Active ou désactive l'interactivité des champs du formulaire de création d'institution.
+     */
+    private void setFieldsInteractable(boolean interactable) {
+        if (etName != null) {
+            etName.setFocusable(interactable);
+            etName.setFocusableInTouchMode(interactable);
+            etName.setClickable(interactable);
+        }
+        if (etCity != null) {
+            etCity.setFocusable(interactable);
+            etCity.setFocusableInTouchMode(interactable);
+            etCity.setClickable(interactable);
+        }
+        if (etAddress != null) {
+            etAddress.setFocusable(interactable);
+            etAddress.setFocusableInTouchMode(interactable);
+            etAddress.setClickable(interactable);
+        }
+        if (etPhone != null) {
+            etPhone.setFocusable(interactable);
+            etPhone.setFocusableInTouchMode(interactable);
+            etPhone.setClickable(interactable);
+        }
+        if (etEmail != null) {
+            etEmail.setFocusable(interactable);
+            etEmail.setFocusableInTouchMode(interactable);
+            etEmail.setClickable(interactable);
+        }
+        if (etDescription != null) {
+            etDescription.setFocusable(interactable);
+            etDescription.setFocusableInTouchMode(interactable);
+            etDescription.setClickable(interactable);
+        }
+        if (spinnerType != null) spinnerType.setEnabled(interactable);
     }
 }

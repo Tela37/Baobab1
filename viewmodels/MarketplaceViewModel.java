@@ -1,32 +1,31 @@
 package td.teladoum.baobab.viewmodels;
 
+import android.app.Application;
+
+import androidx.annotation.NonNull;
+import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
-import androidx.lifecycle.ViewModel;
 
 import java.util.ArrayList;
 import java.util.List;
 
-import javax.inject.Inject;
-
-import dagger.hilt.android.lifecycle.HiltViewModel;
 import td.teladoum.baobab.models.MarketplaceItem;
 import td.teladoum.baobab.repositories.MarketplaceRepository;
 
 /**
- * ViewModel pour le Marché / Marketplace (MarketplaceActivity) suivant l'architecture MVVM avec Hilt DI.
+ * ViewModel pour le Marché / Marketplace (MarketplaceActivity) suivant l'architecture MVVM.
  */
-@HiltViewModel
-public class MarketplaceViewModel extends ViewModel {
+public class MarketplaceViewModel extends AndroidViewModel {
 
     private final MarketplaceRepository marketplaceRepository;
 
     private final MutableLiveData<List<MarketplaceItem>> itemsLiveData = new MutableLiveData<>(new ArrayList<>());
     private final MutableLiveData<Boolean> isLoadingLiveData = new MutableLiveData<>(false);
 
-    @Inject
-    public MarketplaceViewModel(MarketplaceRepository marketplaceRepository) {
-        this.marketplaceRepository = marketplaceRepository;
+    public MarketplaceViewModel(@NonNull Application application) {
+        super(application);
+        this.marketplaceRepository = new MarketplaceRepository(application);
     }
 
     public LiveData<List<MarketplaceItem>> getItemsLiveData() {
@@ -49,7 +48,13 @@ public class MarketplaceViewModel extends ViewModel {
         });
     }
 
-    public void publishItem(int userId, String sellerName, String sellerPhone, String title, String description, double price, String category, String city, String imagePath, Runnable onSuccess, Runnable onFailure) {
-        marketplaceRepository.publishItem(userId, sellerName, sellerPhone, title, description, price, category, city, imagePath, onSuccess, onFailure);
+    public void publishItem(int userId, String sellerName, String sellerPhone,
+                            String title, String description,
+                            double price, String category, String city,
+                            String imagePath, Runnable onSuccess,
+                            Runnable onFailure) {
+        marketplaceRepository.publishItem(userId, sellerName,
+                sellerPhone, title, description, price, category,
+                city, imagePath, onSuccess, onFailure);
     }
 }

@@ -7,11 +7,10 @@ import androidx.lifecycle.AndroidViewModel;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 
-import com.google.firebase.auth.FirebaseUser;
+import com.google.firebase.auth.AuthResult;
 
+import td.teladoum.baobab.R;
 import td.teladoum.baobab.repositories.AuthRepository;
-import td.teladoum.baobab.repositories.UserRepository;
-import td.teladoum.baobab.utils.PasswordUtils;
 
 /**
  * ViewModel pour l'écran d'inscription (RegisterActivity) suivant l'architecture MVVM.
@@ -19,41 +18,14 @@ import td.teladoum.baobab.utils.PasswordUtils;
 public class RegisterViewModel extends AndroidViewModel {
 
     private final AuthRepository authRepository;
-    private final UserRepository userRepository;
 
     private final MutableLiveData<Boolean> isLoadingLiveData = new MutableLiveData<>(false);
     private final MutableLiveData<String> errorMessageLiveData = new MutableLiveData<>();
-    private final MutableLiveData<RegistrationSuccessEvent> registerSuccessLiveData = new MutableLiveData<>();
-    private final MutableLiveData<PhoneVerificationEvent> phoneVerificationNeededLiveData = new MutableLiveData<>();
-
-    public static class RegistrationSuccessEvent {
-        public final String email;
-        public final String hashedPassword;
-        public final String firebaseUid;
-        public final String phone;
-
-        public RegistrationSuccessEvent(String email, String hashedPassword, String firebaseUid, String phone) {
-            this.email = email;
-            this.hashedPassword = hashedPassword;
-            this.firebaseUid = firebaseUid;
-            this.phone = phone;
-        }
-    }
-
-    public static class PhoneVerificationEvent {
-        public final String phone;
-        public final Runnable onVerified;
-
-        public PhoneVerificationEvent(String phone, Runnable onVerified) {
-            this.phone = phone;
-            this.onVerified = onVerified;
-        }
-    }
+    private final MutableLiveData<AuthResult> registerSuccessLiveData = new MutableLiveData<>();
 
     public RegisterViewModel(@NonNull Application application) {
         super(application);
         this.authRepository = new AuthRepository(application);
-        this.userRepository = new UserRepository(application);
     }
 
     public LiveData<Boolean> getIsLoadingLiveData() {
@@ -64,63 +36,29 @@ public class RegisterViewModel extends AndroidViewModel {
         return errorMessageLiveData;
     }
 
-    public LiveData<RegistrationSuccessEvent> getRegisterSuccessLiveData() {
+    public LiveData<AuthResult> getRegisterSuccessLiveData() {
         return registerSuccessLiveData;
     }
 
-    public LiveData<PhoneVerificationEvent> getPhoneVerificationNeededLiveData() {
-        return phoneVerificationNeededLiveData;
-    }
-
-    public void register(String identifier, String password, String confirmPassword) {
-        if (identifier == null || identifier.trim().isEmpty()) {
-            errorMessageLiveData.setValue("Veuillez saisir un e-mail ou un numéro de téléphone");
-            return;
-        }
-
-        if (password == null || password.trim().isEmpty()) {
-            errorMessageLiveData.setValue("Le mot de passe est requis");
+    public void register(String email, String password, String confirmPassword) {
+        if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
+            errorMessageLiveData.setValue(getApplication().getString(R.string.login_vm_fill_fields));
             return;
         }
 
         if (!password.equals(confirmPassword)) {
-            errorMessageLiveData.setValue("Les mots de passe ne correspondent pas");
+            errorMessageLiveData.setValue(getApplication().getString(R.string.toast_passwords_dont_match));
             return;
         }
 
-        if (userRepository.identifierExists(identifier.trim())) {
-            errorMessageLiveData.setValue("Cet identifiant existe déjà");
-            return;
-        }
-
-        boolean isPhone = !UserRepository.isEmailInput(identifier.trim());
-        String registerEmail = isPhone ? "phone_" + UserRepository.cleanPhone(identifier.trim()) + "@baobabtd.app" : identifier.trim();
-
-        if (isPhone) {
-            phoneVerificationNeededLiveData.setValue(new PhoneVerificationEvent(identifier.trim(), () -> proceedRegistration(registerEmail, password, identifier.trim())));
-        } else {
-            proceedRegistration(registerEmail, password, null);
-        }
-    }
-
-    public void proceedRegistration(String email, String password, String phone) {
         isLoadingLiveData.setValue(true);
-        String hashedPassword = PasswordUtils.hashPassword(password);
-
-        authRepository.register(email, password, task -> {
+        authRepository.register(email.trim(), password, task -> {
             isLoadingLiveData.setValue(false);
-            if (task.isSuccessful() || (task.getException() != null && task.getException().getMessage() != null && task.getException().getMessage().contains("already in use"))) {
-                FirebaseUser fbUser = authRepository.getCurrentUser();
-                String firebaseUid = fbUser != null ? fbUser.getUid() : "";
-                if (fbUser != null && !fbUser.isEmailVerified() && phone == null) {
-                    try {
-                        fbUser.sendEmailVerification();
-                    } catch (Exception ignored) {}
-                }
-                registerSuccessLiveData.setValue(new RegistrationSuccessEvent(email, hashedPassword, firebaseUid, phone));
+            if (task.isSuccessful() && task.getResult() != null) {
+                registerSuccessLiveData.setValue(task.getResult());
             } else {
-                String errorMsg = task.getException() != null ? task.getException().getMessage() : "Erreur d'inscription Cloud";
-                errorMessageLiveData.setValue(errorMsg);
+                String msg = task.getException() != null ? task.getException().getMessage() : getApplication().getString(R.string.register_vm_failure);
+                errorMessageLiveData.setValue(msg);
             }
         });
     }

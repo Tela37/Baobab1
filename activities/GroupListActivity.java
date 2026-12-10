@@ -53,23 +53,11 @@ public class GroupListActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_group_list);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -95,7 +83,7 @@ public class GroupListActivity extends AppCompatActivity {
         fabCreateGroup.setOnClickListener(v -> {
             List<User> friends = friendRepository.getFriendsList(currentUserId, "");
             if (friends.size() < 2) {
-                Toasty.warning(this, "Vous devez posséder au moins 2 amis pour créer un groupe.", Toasty.LENGTH_LONG).show();
+                Toasty.warning(this, getString(R.string.toast_min_friends_for_group), Toasty.LENGTH_LONG).show();
             } else {
                 startActivity(new Intent(GroupListActivity.this, CreateGroupActivity.class));
             }
@@ -109,6 +97,9 @@ public class GroupListActivity extends AppCompatActivity {
         loadGroups();
     }
 
+    /**
+     * Initialise et lie les vues graphiques de l'activité des groupes.
+     */
     private void initViews() {
         rvGroupList = findViewById(R.id.rvGroupList);
         layoutEmptyGroups = findViewById(R.id.layoutEmptyGroups);
@@ -116,6 +107,9 @@ public class GroupListActivity extends AppCompatActivity {
         fabCreateGroup = findViewById(R.id.fabCreateGroup);
     }
 
+    /**
+     * Configure le RecyclerView pour afficher la liste des groupes de l'utilisateur.
+     */
     private void setupRecyclerView() {
         rvGroupList.setLayoutManager(new LinearLayoutManager(this));
         groupAdapter = new GroupAdapter(groupList, group -> {
@@ -126,6 +120,9 @@ public class GroupListActivity extends AppCompatActivity {
         rvGroupList.setAdapter(groupAdapter);
     }
 
+    /**
+     * Vérifie si l'utilisateur a suffisamment d'amis pour créer un groupe.
+     */
     private void checkFriendsCountAndOption() {
         List<User> friends = friendRepository.getFriendsList(currentUserId, "");
         if (friends.size() < 2) {
@@ -137,6 +134,9 @@ public class GroupListActivity extends AppCompatActivity {
         }
     }
 
+    /**
+     * Charge et synchronise la liste des groupes de l'utilisateur depuis la base de données.
+     */
     private void loadGroups() {
         List<Group> list = groupRepository.getUserGroups(currentUserId);
         groupList.clear();
@@ -186,7 +186,7 @@ public class GroupListActivity extends AppCompatActivity {
             Group group = list.get(position);
             holder.tvGroupName.setText(group.getName());
             holder.tvGroupLastMessage.setText(group.getLastMessage());
-            holder.tvGroupMemberCount.setText(group.getMemberCount() + " membres");
+            holder.tvGroupMemberCount.setText(holder.itemView.getContext().getString(R.string.members_count_format, group.getMemberCount()));
 
             if (group.isLocked()) {
                 holder.tvGroupLockStatus.setVisibility(View.VISIBLE);

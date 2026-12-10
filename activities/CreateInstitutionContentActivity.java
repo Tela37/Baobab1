@@ -1,9 +1,11 @@
 package td.teladoum.baobab.activities;
 
 import android.os.Bundle;
+import android.view.View;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ProgressBar;
 import android.widget.Spinner;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -20,12 +22,20 @@ import td.teladoum.baobab.viewmodels.InstitutionViewModel;
 public class CreateInstitutionContentActivity extends AppCompatActivity {
 
     private InstitutionViewModel viewModel;
-
     private String institutionId;
 
+    private Spinner spinnerType;
+    private EditText etTitle;
+    private EditText etDetails;
+    private EditText etExtra;
+    private Button btnSubmit;
+    private ProgressBar progressBar;
+
+    /**
+     * Point d'entrée de l'activité d'ajout de contenu d'institution (actualités, résultats, événements).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_create_institution_content);
 
@@ -44,13 +54,14 @@ public class CreateInstitutionContentActivity extends AppCompatActivity {
         if (getSupportActionBar() != null) getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         toolbar.setNavigationOnClickListener(v -> finish());
 
-        Spinner spinnerType = findViewById(R.id.spinnerContentType);
-        EditText etTitle = findViewById(R.id.etTitle);
-        EditText etDetails = findViewById(R.id.etDetailsOrContent);
-        EditText etExtra = findViewById(R.id.etExtraField);
-        Button btnSubmit = findViewById(R.id.btnSubmitContent);
+        spinnerType = findViewById(R.id.spinnerContentType);
+        etTitle = findViewById(R.id.etTitle);
+        etDetails = findViewById(R.id.etDetailsOrContent);
+        etExtra = findViewById(R.id.etExtraField);
+        btnSubmit = findViewById(R.id.btnSubmitContent);
+        progressBar = findViewById(R.id.progressBarPublish);
 
-        String[] types = {"Actualité", "Résultat", "Événement"};
+        String[] types = getResources().getStringArray(R.array.institution_content_types);
         ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, types);
         spinnerType.setAdapter(adapter);
         spinnerType.setSelection(Math.min(defaultTab, 2));
@@ -59,46 +70,70 @@ public class CreateInstitutionContentActivity extends AppCompatActivity {
             @Override
             public void onItemSelected(android.widget.AdapterView<?> parent, android.view.View view, int position, long id) {
                 if (position == 0) {
-                    etExtra.setHint("Lien image (Optionnel)");
+                    etExtra.setHint(R.string.hint_image_link_optional);
                     etExtra.setVisibility(android.view.View.VISIBLE);
                 } else if (position == 1) {
-                    etExtra.setHint("Lien document / PDF (Optionnel)");
+                    etExtra.setHint(R.string.hint_doc_link_optional);
                     etExtra.setVisibility(android.view.View.VISIBLE);
                 } else {
-                    etExtra.setHint("Date et Lieu (ex: Samedi 15h, Salle A)");
+                    etExtra.setHint(R.string.hint_date_location);
                     etExtra.setVisibility(android.view.View.VISIBLE);
                 }
             }
             @Override public void onNothingSelected(android.widget.AdapterView<?> parent) {}
         });
 
-        btnSubmit.setOnClickListener(v -> {
-            String title = etTitle.getText().toString().trim();
-            String details = etDetails.getText().toString().trim();
-            String extra = etExtra.getText().toString().trim();
-            int typePos = spinnerType.getSelectedItemPosition();
+        btnSubmit.setOnClickListener(v -> submitContent());
+    }
 
-            if (title.isEmpty() || details.isEmpty()) {
-                Toasty.error(this, "Veuillez remplir le titre et le contenu", Toasty.LENGTH_SHORT).show();
-                return;
-            }
+    /**
+     * Valide et soumet le nouveau contenu de l'institution via le ViewModel.
+     */
+    private void submitContent() {
+        String title = etTitle.getText().toString().trim();
+        String details = etDetails.getText().toString().trim();
+        String extra = etExtra.getText().toString().trim();
+        int typePos = spinnerType.getSelectedItemPosition();
 
-            if (typePos == 0) {
-                viewModel.addNews(institutionId, title, details, extra, () -> {
-                    Toasty.success(this, "Actualité publiée avec succès", Toasty.LENGTH_SHORT).show();
-                    finish();
-                }, () -> Toasty.error(this, "Erreur de publication", Toasty.LENGTH_SHORT).show());
-            } else if (typePos == 1) {
-                viewModel.addResult(institutionId, title, details, extra, () -> {
-                    Toasty.success(this, "Résultat publié avec succès", Toasty.LENGTH_SHORT).show();
-                    finish();
-                }, () -> Toasty.error(this, "Erreur de publication", Toasty.LENGTH_SHORT).show());
-            } else {
-                viewModel.addEvent(institutionId, title, details, extra, "Lieu à préciser", extra, () -> {
-                    Toasty.success(this, "Événement publié avec succès", Toasty.LENGTH_SHORT).show();
-                    finish();
-                }, () -> Toasty.error(this, "Erreur de publication", Toasty.LENGTH_SHORT).show());
-            }
-        });
+        if (title.isEmpty() || details.isEmpty()) {
+            Toasty.error(this, getString(R.string.toast_fill_title_content), Toasty.LENGTH_SHORT).show();
+            return;
+        }
+
+        setPublishingState(true);
+
+        Runnable onFailure = () -> {
+            setPublishingState(false);
+            Toasty.error(this, getString(R.string.toast_publish_error), Toasty.LENGTH_SHORT).show();
+        };
+
+        if (typePos == 0) {
+            viewModel.addNews(institutionId, title, details, extra, () -> {
+                Toasty.success(this, getString(R.string.toast_news_published), Toasty.LENGTH_SHORT).show();
+                finish();
+            }, onFailure);
+        } else if (typePos == 1) {
+            viewModel.addResult(institutionId, title, details, extra, () -> {
+                Toasty.success(this, getString(R.string.toast_result_published), Toasty.LENGTH_SHORT).show();
+                finish();
+            }, onFailure);
+        } else {
+            viewModel.addEvent(institutionId, title, details, extra, getString(R.string.institution_event_default_location), extra, () -> {
+                Toasty.success(this, getString(R.string.toast_event_published), Toasty.LENGTH_SHORT).show();
+                finish();
+            }, onFailure);
+        }
+    }
+
+    /**
+     * Active ou désactive l'interactivité des champs pendant la publication du contenu.
+     */
+    private void setPublishingState(boolean isPublishing) {
+        if (btnSubmit != null) btnSubmit.setVisibility(isPublishing ? View.GONE : View.VISIBLE);
+        if (progressBar != null) progressBar.setVisibility(isPublishing ? View.VISIBLE : View.GONE);
+        if (spinnerType != null) spinnerType.setEnabled(!isPublishing);
+        if (etTitle != null) etTitle.setEnabled(!isPublishing);
+        if (etDetails != null) etDetails.setEnabled(!isPublishing);
+        if (etExtra != null) etExtra.setEnabled(!isPublishing);
     }
 }

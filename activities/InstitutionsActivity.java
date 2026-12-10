@@ -9,12 +9,15 @@ import android.widget.EditText;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.appcompat.widget.Toolbar;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.google.android.material.chip.ChipGroup;
+
 import java.util.ArrayList;
 import java.util.List;
-
 
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -31,12 +34,25 @@ public class InstitutionsActivity extends AppCompatActivity {
     private InstitutionAdapter adapter;
     private final List<Institution> institutionList = new ArrayList<>();
     private final List<Institution> filteredList = new ArrayList<>();
+    private String currentCategoryFilter = "TOUT";
 
+    /**
+     * Point d'entrée de l'activité des institutions : initialisation des vues,
+     * du ViewModel, des filtres par catégorie et de la barre de recherche.
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_institutions);
+
+        WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(),
+                getWindow().getDecorView());
+        if (controller != null) {
+            controller.setAppearanceLightStatusBars(true);
+            controller.setAppearanceLightNavigationBars(true);
+        }
+
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         viewModel = new androidx.lifecycle.ViewModelProvider(this).get(InstitutionViewModel.class);
 
@@ -50,6 +66,7 @@ public class InstitutionsActivity extends AppCompatActivity {
         EditText etSearch = findViewById(R.id.etSearchInstitution);
         Button btnCreate = findViewById(R.id.btnCreateInstitution);
         RecyclerView rvInstitutions = findViewById(R.id.rvInstitutions);
+        ChipGroup chipGroup = findViewById(R.id.chipGroupCategories);
 
         rvInstitutions.setLayoutManager(new LinearLayoutManager(this));
         adapter = new InstitutionAdapter(filteredList, institution -> {
@@ -62,6 +79,17 @@ public class InstitutionsActivity extends AppCompatActivity {
         btnCreate.setOnClickListener(v -> {
             startActivity(new Intent(this, CreateInstitutionActivity.class));
         });
+
+        if (chipGroup != null) {
+            chipGroup.setOnCheckedChangeListener((group, checkedId) -> {
+                if (checkedId == R.id.chipUniversities) currentCategoryFilter = "Université";
+                else if (checkedId == R.id.chipSchools) currentCategoryFilter = "École";
+                else if (checkedId == R.id.chipHospitals) currentCategoryFilter = "Hôpital";
+                else if (checkedId == R.id.chipMinistries) currentCategoryFilter = "Ministère";
+                else currentCategoryFilter = "TOUT";
+                filterList(etSearch.getText().toString());
+            });
+        }
 
         viewModel.getInstitutionsLiveData().observe(this, institutions -> {
             institutionList.clear();
@@ -80,18 +108,23 @@ public class InstitutionsActivity extends AppCompatActivity {
         });
     }
 
+    /**
+     * Filtre la liste des institutions selon la catégorie sélectionnée et le texte recherché.
+     */
     private void filterList(String query) {
         filteredList.clear();
-        if (query == null || query.trim().isEmpty()) {
-            filteredList.addAll(institutionList);
-        } else {
-            String lower = query.trim().toLowerCase();
-            for (Institution inst : institutionList) {
-                if ((inst.getName() != null && inst.getName().toLowerCase().contains(lower)) ||
-                    (inst.getCity() != null && inst.getCity().toLowerCase().contains(lower)) ||
-                    (inst.getType() != null && inst.getType().toLowerCase().contains(lower))) {
-                    filteredList.add(inst);
-                }
+        String lowerQuery = query != null ? query.trim().toLowerCase() : "";
+
+        for (Institution inst : institutionList) {
+            boolean matchCategory = "TOUT".equalsIgnoreCase(currentCategoryFilter) ||
+                    (inst.getType() != null && inst.getType().toLowerCase().contains(currentCategoryFilter.toLowerCase()));
+            boolean matchQuery = lowerQuery.isEmpty() ||
+                    (inst.getName() != null && inst.getName().toLowerCase().contains(lowerQuery)) ||
+                    (inst.getCity() != null && inst.getCity().toLowerCase().contains(lowerQuery)) ||
+                    (inst.getType() != null && inst.getType().toLowerCase().contains(lowerQuery));
+
+            if (matchCategory && matchQuery) {
+                filteredList.add(inst);
             }
         }
         if (adapter != null) adapter.notifyDataSetChanged();
