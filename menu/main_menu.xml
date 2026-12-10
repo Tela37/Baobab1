@@ -11,21 +11,21 @@
 
     <item
         android:id="@+id/action_notifications"
-        android:title="Notifications"
+        android:title="@string/menu_notifications"
         android:icon="@drawable/ic_notifications"
         app:actionLayout="@layout/menu_notification_badge"
         app:showAsAction="always" />
 
     <item
         android:id="@+id/action_messages"
-        android:title="Messages"
+        android:title="@string/menu_messages"
         android:icon="@drawable/ic_messages"
         app:actionLayout="@layout/menu_message_badge"
         app:showAsAction="always" />
 
     <item
         android:id="@+id/action_friends"
-        android:title="Amis"
+        android:title="@string/menu_friends"
         android:visible="false"
         android:icon="@drawable/ic_nav_friends"
         app:showAsAction="always" />

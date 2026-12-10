@@ -12,13 +12,13 @@
     <item
         android:id="@+id/action_private_chats"
         android:icon="@android:drawable/ic_lock_lock"
-        android:title="Conversations privées 🔒"
+        android:title="@string/menu_private_chats"
         app:showAsAction="ifRoom" />
 
     <item
         android:id="@+id/action_settings"
         android:icon="@android:drawable/ic_menu_preferences"
-        android:title="Paramètres"
+        android:title="@string/menu_settings"
         app:showAsAction="never" />
 
 </menu>
