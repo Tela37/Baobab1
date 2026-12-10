@@ -3,17 +3,17 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F5F5F5"
+    android:background="@color/color_f5f5f5"
     android:orientation="vertical">
 
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbarMarketplaceDetail"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
+        android:background="@color/colorPrimary"
         app:popupTheme="@style/ThemeOverlay.AppCompat.Light"
-        app:title="Détails de l'annonce 🛒"
-        app:titleTextColor="#FFFFFF" />
+        app:title="@string/title_marketplace_detail"
+        app:titleTextColor="@color/white" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -44,11 +44,11 @@
                     android:layout_alignParentTop="true"
                     android:layout_alignParentStart="true"
                     android:layout_margin="12dp"
-                    android:background="#80000000"
+                    android:background="@color/color_overlay_80000000"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="4dp"
-                    android:text="ACHAT"
-                    android:textColor="#FFFFFF"
+                    android:text="@string/label_achat"
+                    android:textColor="@color/white"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
@@ -59,15 +59,33 @@
                     android:layout_alignParentBottom="true"
                     android:layout_alignParentEnd="true"
                     android:layout_margin="12dp"
-                    android:background="#2E7D32"
+                    android:background="@color/colorPrimary"
                     android:paddingHorizontal="10dp"
                     android:paddingVertical="4dp"
-                    android:text="N'Djamena"
-                    android:textColor="#FFFFFF"
+                    android:text="@string/default_city_ndjamena"
+                    android:textColor="@color/white"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
             </RelativeLayout>
+
+            <!-- Galerie de miniatures photos supplémentaires -->
+            <HorizontalScrollView
+                android:id="@+id/scrollDetailThumbnails"
+                android:layout_width="match_parent"
+                android:layout_height="80dp"
+                android:layout_marginHorizontal="16dp"
+                android:layout_marginTop="8dp"
+                android:visibility="gone"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:id="@+id/layoutDetailThumbnails"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:orientation="horizontal" />
+
+            </HorizontalScrollView>
 
             <LinearLayout
                 android:layout_width="match_parent"
@@ -79,8 +97,8 @@
                     android:id="@+id/tvDetailPrice"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="25 000 FCFA"
-                    android:textColor="#2E7D32"
+                    android:text="@string/placeholder_price"
+                    android:textColor="@color/colorPrimary"
                     android:textSize="22sp"
                     android:textStyle="bold" />
 
@@ -89,8 +107,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="Titre de l'annonce"
-                    android:textColor="#212121"
+                    android:text="@string/label_listing_title"
+                    android:textColor="@color/color_212121"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
@@ -99,8 +117,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="👤 Vendeur : Tel-Adoum"
-                    android:textColor="#616161"
+                    android:text="@string/label_seller"
+                    android:textColor="@color/grey_616161"
                     android:textSize="14sp" />
 
                 <TextView
@@ -108,21 +126,21 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="👁️ 0 vues"
-                    android:textColor="#888888"
+                    android:text="@string/label_views"
+                    android:textColor="@color/chat_message_text_secondary"
                     android:textSize="12sp" />
 
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
                     android:layout_marginVertical="12dp"
-                    android:background="#E0E0E0" />
+                    android:background="@color/color_light_grey" />
 
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Description"
-                    android:textColor="#212121"
+                    android:text="@string/label_item_description"
+                    android:textColor="@color/color_212121"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -132,8 +150,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
                     android:lineSpacingExtra="4dp"
-                    android:text="Description de l'annonce..."
-                    android:textColor="#424242"
+                    android:text="@string/hint_item_description"
+                    android:textColor="@color/color_dark_grey"
                     android:textSize="14sp" />
 
             </LinearLayout>
@@ -157,9 +175,9 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="#2E7D32"
+            android:backgroundTint="@color/colorPrimary"
             android:text="📞"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textStyle="bold" />
 
         <Button
@@ -168,9 +186,9 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="#25D366"
+            android:backgroundTint="@color/color_whatsapp_green"
             android:text="💬"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textStyle="bold" />
 
         <Button
@@ -179,9 +197,9 @@
             android:layout_height="48dp"
             android:layout_weight="1"
             android:layout_marginEnd="6dp"
-            android:backgroundTint="#1565C0"
+            android:backgroundTint="@color/color_status_blue_text"
             android:text="✉️"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textStyle="bold" />
 
         <Button
@@ -189,9 +207,9 @@
             android:layout_width="0dp"
             android:layout_height="48dp"
             android:layout_weight="1"
-            android:backgroundTint="#B71C1C"
-            android:text="Supprimer"
-            android:textColor="#FFFFFF"
+            android:backgroundTint="@color/color_dark_red"
+            android:text="@string/delete"
+            android:textColor="@color/white"
             android:textSize="12sp"
             android:textStyle="bold"
             android:visibility="gone" />

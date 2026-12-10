@@ -12,7 +12,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="12dp"
+        android:padding="8dp"
         android:gravity="center_vertical">
 
         <ImageView
@@ -34,7 +34,7 @@
                 android:id="@+id/tvInstitutionName"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Nom de l'établissement"
+                android:text="@string/institution_name_placeholder"
                 android:textSize="16sp"
                 android:textStyle="bold"
                 android:textColor="@android:color/black" />
@@ -43,7 +43,7 @@
                 android:id="@+id/tvInstitutionType"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Type • Ville"
+                android:text="@string/institution_type_city_placeholder"
                 android:textSize="13sp"
                 android:textColor="@android:color/darker_gray"
                 android:layout_marginTop="2dp" />
@@ -52,14 +52,13 @@
                 android:id="@+id/tvInstitutionDescription"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Description courte..."
+                android:text="@string/institution_desc_placeholder"
                 android:textSize="13sp"
-                android:maxLines="2"
+                android:maxLines="3"
                 android:ellipsize="end"
                 android:layout_marginTop="4dp" />
 
         </LinearLayout>
-
     </LinearLayout>
 
 </androidx.cardview.widget.CardView>

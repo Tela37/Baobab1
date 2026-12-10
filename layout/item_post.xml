@@ -1,17 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<com.google.android.material.card.MaterialCardView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.google.android.material.card.MaterialCardView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_marginVertical="4dp"
-    app:cardCornerRadius="10dp"
-    app:cardElevation="3dp">
+    android:layout_marginHorizontal="0dp"
+    android:layout_marginVertical="6dp"
+    android:background="@android:color/white"
+    app:cardCornerRadius="0dp"
+    app:cardElevation="1dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="10dp">
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="10dp">
 
         <!-- En-tête du post -->
         <LinearLayout
@@ -31,24 +35,47 @@
             <LinearLayout
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:layout_weight="1"
                 android:layout_marginStart="12dp"
+                android:layout_weight="1"
                 android:orientation="vertical">
 
                 <TextView
                     android:id="@+id/tvPostAuthorName"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Auteur"
+                    android:text="@string/profil_author_default"
                     android:textSize="16sp"
                     android:textStyle="bold" />
+
+                <LinearLayout
+                    android:id="@+id/layout_mur_de_user2"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    android:orientation="vertical">
+                    <TextView
+                        android:id="@+id/publicationMurU2"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/post_wall_prefix"
+                        android:textSize="12sp"
+                        />
+
+                    <TextView
+                        android:id="@+id/nom_de_user2"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/post_wall_user2_suffix"
+                        android:textSize="12sp" />
+                </LinearLayout>
+
 
                 <TextView
                     android:id="@+id/tvPostTime"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="À l'instant"
-                    android:textColor="#777777"
+                    android:text="@string/just_now"
+                    android:textColor="@color/grey_777777"
                     android:textSize="12sp" />
             </LinearLayout>
 
@@ -57,10 +84,10 @@
                 android:layout_width="36dp"
                 android:layout_height="36dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Modifier"
+                android:contentDescription="@string/edit"
                 android:src="@android:drawable/ic_menu_edit"
                 android:visibility="gone"
-                app:tint="#777777" />
+                app:tint="@color/grey_777777" />
 
             <ImageButton
                 android:id="@+id/ibDeletePost"
@@ -68,10 +95,10 @@
                 android:layout_height="36dp"
                 android:layout_marginStart="4dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Supprimer"
+                android:contentDescription="@string/delete"
                 android:src="@android:drawable/ic_menu_delete"
                 android:visibility="gone"
-                app:tint="#777777" />
+                app:tint="@color/grey_777777" />
 
         </LinearLayout>
 
@@ -86,29 +113,26 @@
             android:visibility="gone" />
 
         <!-- Image de la publication agrandie avec support contenu sensible -->
-        <com.google.android.material.card.MaterialCardView
+        <FrameLayout
             android:id="@+id/layoutPostImageContainer"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            app:cardCornerRadius="12dp"
-            app:cardElevation="0dp"
-            app:strokeWidth="0dp"
             android:visibility="gone">
 
             <ImageView
                 android:id="@+id/imgPostImage"
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:maxHeight="420dp"
-                android:adjustViewBounds="true"
+                android:layout_height="250dp"
+                android:clickable="true"
+                android:focusable="true"
                 android:scaleType="centerCrop" />
 
             <LinearLayout
                 android:id="@+id/layoutSensitiveOverlay"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
-                android:background="#DD212121"
+                android:background="@color/color_dd212121"
                 android:gravity="center"
                 android:orientation="vertical"
                 android:padding="20dp"
@@ -117,8 +141,8 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="⚠️ Contenu sensible"
-                    android:textColor="#FFFFFF"
+                    android:text="@string/sensitive_content_title"
+                    android:textColor="@color/white"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -127,8 +151,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:gravity="center"
-                    android:text="Cette image a été marquée comme sensible. Cliquez pour l'afficher."
-                    android:textColor="#CCCCCC"
+                    android:text="@string/sensitive_content_desc"
+                    android:textColor="@color/grey_cccccc"
                     android:textSize="12sp" />
 
                 <Button
@@ -137,17 +161,101 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
-                    android:text="Afficher"
-                    android:textColor="#FFFFFF"
-                    app:strokeColor="#FFFFFF" />
+                    android:text="@string/btn_reveal"
+                    android:textColor="@color/white"
+                    app:strokeColor="@color/white" />
             </LinearLayout>
-        </com.google.android.material.card.MaterialCardView>
+        </FrameLayout>
+
+        <!-- 4-Quadrant Facebook-style Photo Collage Grid -->
+        <LinearLayout
+            android:id="@+id/layoutPostMultiImageGrid"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <!-- Row 1 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="140dp"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/imgGrid1"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="2dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:scaleType="centerCrop" />
+
+                <ImageView
+                    android:id="@+id/imgGrid2"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="2dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:scaleType="centerCrop" />
+            </LinearLayout>
+
+            <!-- Row 2 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="140dp"
+                android:layout_marginTop="4dp"
+                android:orientation="horizontal">
+
+                <ImageView
+                    android:id="@+id/imgGrid3"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="2dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:scaleType="centerCrop" />
+
+                <FrameLayout
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="2dp">
+
+                    <ImageView
+                        android:id="@+id/imgGrid4"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:scaleType="centerCrop" />
+
+                    <TextView
+                        android:id="@+id/tvMorePhotosOverlay"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:background="@color/color_overlay_80000000"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:text=""
+                        android:textColor="@color/white"
+                        android:textSize="22sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
+            </LinearLayout>
+        </LinearLayout>
 
         <!-- Vidéo de la publication -->
         <FrameLayout
             android:id="@+id/layoutPostVideo"
             android:layout_width="match_parent"
-            android:layout_height="220dp"
+            android:layout_height="250dp"
             android:layout_marginTop="12dp"
             android:visibility="gone">
 
@@ -163,19 +271,19 @@
                 android:layout_height="56dp"
                 android:layout_gravity="center"
                 android:background="@drawable/badge_background"
-                android:backgroundTint="#80000000"
+                android:backgroundTint="@color/color_overlay_80000000"
                 android:padding="12dp"
                 android:src="@android:drawable/ic_media_play"
-                app:tint="#FFFFFF" />
+                app:tint="@color/white" />
 
         </FrameLayout>
 
         <View
             android:layout_width="match_parent"
             android:layout_height="1dp"
-            android:background="#EEEEEE"
             android:layout_marginTop="12dp"
-            android:layout_marginBottom="8dp" />
+            android:layout_marginBottom="8dp"
+            android:background="@color/grey_eeeeee" />
 
         <!-- Zone des réactions (Like, Commenter, Partager, Signaler) -->
         <LinearLayout
@@ -189,71 +297,75 @@
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
-                android:layout_weight="1"
                 android:layout_marginEnd="2dp"
+                android:layout_weight="1"
                 android:paddingHorizontal="1dp"
-                android:textSize="11sp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="👍 J'aime" />
+                android:text="@string/like_button"
+                android:textColor="@color/grey_555555"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnCommentPost"
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
-                android:layout_weight="1"
                 android:layout_marginHorizontal="2dp"
-                android:paddingHorizontal="1dp"
-                android:textSize="11sp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="💬" />
+                android:layout_weight="1"
+                android:text="💬"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnSharePost"
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
-                android:layout_weight="1"
                 android:layout_marginHorizontal="2dp"
+                android:layout_weight="1"
                 android:paddingHorizontal="1dp"
-                android:textSize="11sp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="Partager" />
+                android:text="@string/share_button"
+                android:textColor="@color/grey_555555"
+                android:textSize="11sp" />
 
             <Button
                 android:id="@+id/btnReportPost"
                 style="?attr/materialButtonOutlinedStyle"
                 android:layout_width="0dp"
                 android:layout_height="36dp"
-                android:layout_weight="1"
                 android:layout_marginStart="2dp"
+                android:layout_weight="1"
                 android:paddingHorizontal="1dp"
-                android:textSize="11sp"
-                android:maxLines="1"
-                android:ellipsize="end"
-                android:insetTop="0dp"
-                android:insetBottom="0dp"
-                android:text="Signaler" />
+                android:text="@string/btn_report_action"
+                android:textColor="@color/grey_555555"
+                android:textSize="11sp" />
 
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/tvLikesCount"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="0 Reaction(s)"
-            android:textColor="#555555"
-            android:textSize="12sp" />
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/tvLikesCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/reactions_zero"
+                android:textColor="@color/grey_555555"
+                android:textSize="12sp" />
+
+            <TextView
+                android:id="@+id/tvPostReportCount"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="50sp"
+                android:text="@string/reports_zero"
+                android:textColor="@color/color_dark_red"
+                android:textSize="12sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+        </LinearLayout>
+
 
     </LinearLayout>
 

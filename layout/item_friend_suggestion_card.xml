@@ -37,10 +37,10 @@
         android:layout_width="match_parent"
         android:layout_height="38dp"
         android:layout_marginTop="8dp"
-        android:backgroundTint="#2E7D32"
+        android:backgroundTint="@color/colorPrimary"
         android:paddingHorizontal="4dp"
         android:text="@string/add"
-        android:textColor="#FFFFFF"
+        android:textColor="@color/white"
         android:textSize="12sp"
         android:textStyle="bold" />
 
@@ -49,10 +49,10 @@
         android:layout_width="match_parent"
         android:layout_height="38dp"
         android:layout_marginTop="8dp"
-        android:backgroundTint="#B71C1C"
+        android:backgroundTint="@color/color_dark_red"
         android:paddingHorizontal="4dp"
         android:text="@string/cancel"
-        android:textColor="#FFFFFF"
+        android:textColor="@color/white"
         android:textSize="12sp"
         android:textStyle="bold"
         android:visibility="gone" />

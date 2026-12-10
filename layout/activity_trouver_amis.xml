@@ -9,10 +9,10 @@
         android:id="@+id/toolbarTrouverAmis"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
-        app:navigationIconTint="#FFFFFF"
-        app:title="Trouver des Amis"
-        app:titleTextColor="#FFFFFF" />
+        android:background="@color/colorPrimary"
+        app:navigationIconTint="@color/white"
+        app:title="@string/title_trouver_amis"
+        app:titleTextColor="@color/white" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -25,16 +25,46 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginBottom="8dp"
-            android:backgroundTint="#2E7D32"
-            android:text="Synchroniser les contacts du téléphone"
-            android:textColor="#FFFFFF" />
+            android:backgroundTint="@color/colorPrimary"
+            android:text="@string/btn_sync_contacts"
+            android:textColor="@color/white" />
 
         <EditText
             android:id="@+id/etSearchUsersToBefriend"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="Rechercher par nom ou email..."
+            android:background="@drawable/bg_et"
+            android:padding="10dp"
+            android:hint="@string/hint_search_users_to_befriend"
             android:inputType="textPersonName" />
+
+        <!-- Suggestions de nouvelles connaissances -->
+        <LinearLayout
+            android:id="@+id/ll_sugestions"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <TextView
+                android:id="@+id/tvHeaderSuggestions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:paddingHorizontal="16dp"
+                android:paddingVertical="8dp"
+                android:text="@string/header_suggestions"
+                android:textColor="@color/color_blue_action"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/rvSuggestions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="9dp" />
+        </LinearLayout>
+
+
 
     </LinearLayout>
 

@@ -23,7 +23,7 @@
                 android:id="@+id/imgBookCover"
                 android:layout_width="70dp"
                 android:layout_height="95dp"
-                android:contentDescription="Couverture du livre"
+                android:contentDescription="@string/cd_book_cover"
                 android:scaleType="centerCrop"
                 android:src="@drawable/ic_profile" />
 
@@ -39,7 +39,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginEnd="32dp"
-                    android:text="Titre du livre"
+                    android:text="@string/hint_book_title"
                     android:textColor="?attr/colorOnSurface"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -49,8 +49,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Auteur / Maison d'édition"
-                    android:textColor="#555555"
+                    android:text="@string/hint_book_author"
+                    android:textColor="@color/grey_555555"
                     android:textSize="13sp" />
 
                 <LinearLayout
@@ -63,11 +63,11 @@
                         android:id="@+id/tvBookNiveau"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:background="#E8F5E9"
+                        android:background="@color/chat_reply_banner_bg"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="Niveau"
-                        android:textColor="#2E7D32"
+                        android:text="@string/label_level"
+                        android:textColor="@color/colorPrimary"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -76,11 +76,11 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:background="#E3F2FD"
+                        android:background="@color/color_status_blue_bg"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="Matière"
-                        android:textColor="#1565C0"
+                        android:text="@string/label_subject"
+                        android:textColor="@color/color_status_blue_text"
                         android:textSize="11sp"
                         android:textStyle="bold" />
 
@@ -89,11 +89,11 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginStart="8dp"
-                        android:background="#FFEBEE"
+                        android:background="@color/color_ffebee"
                         android:paddingHorizontal="6dp"
                         android:paddingVertical="2dp"
-                        android:text="🔒 Lecture en ligne"
-                        android:textColor="#C62828"
+                        android:text="@string/label_online_reading_only"
+                        android:textColor="@color/color_red_c62828"
                         android:textSize="11sp"
                         android:textStyle="bold"
                         android:visibility="gone" />
@@ -105,10 +105,10 @@
                     android:layout_width="wrap_content"
                     android:layout_height="32dp"
                     android:layout_marginTop="8dp"
-                    android:text="📖 Lire / Ouvrir le PDF"
-                    android:textColor="#2E7D32"
+                    android:text="@string/btn_read_open_pdf"
+                    android:textColor="@color/colorPrimary"
                     android:textSize="11sp"
-                    app:strokeColor="#2E7D32" />
+                    app:strokeColor="@color/colorPrimary" />
 
             </LinearLayout>
 
@@ -121,7 +121,7 @@
             android:layout_alignParentTop="true"
             android:layout_alignParentEnd="true"
             android:background="?attr/selectableItemBackgroundBorderless"
-            android:contentDescription="Favori"
+            android:contentDescription="@string/cd_favorite"
             android:src="@android:drawable/btn_star_big_off" />
 
     </RelativeLayout>

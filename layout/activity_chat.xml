@@ -11,7 +11,7 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
+        android:background="@color/colorPrimary"
         app:titleTextColor="@android:color/white">
 
         <LinearLayout
@@ -65,8 +65,8 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:singleLine="true"
-                        android:text="Discussion"
-                        android:textColor="#FFFFFF"
+                        android:text="@string/title_discussion"
+                        android:textColor="@color/white"
                         android:textSize="17sp"
                         android:textStyle="bold" />
 
@@ -76,8 +76,8 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:singleLine="true"
-                        android:text="En ligne"
-                        android:textColor="#E0E0E0"
+                        android:text="@string/status_online"
+                        android:textColor="@color/color_light_grey"
                         android:textSize="11sp"
                         android:visibility="gone" />
 
@@ -87,40 +87,92 @@
                         android:layout_height="wrap_content"
                         android:ellipsize="end"
                         android:singleLine="true"
-                        android:text="En train d'écrire..."
-                        android:textColor="#E0E0E0"
+                        android:text="@string/status_typing"
+                        android:textColor="@color/color_light_grey"
                         android:textSize="11sp"
                         android:textStyle="italic"
                         android:visibility="gone" />
 
                 </LinearLayout>
-
             </LinearLayout>
 
-            <ImageButton
+
+            <com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton
                 android:id="@+id/ibAudioCall"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:layout_marginEnd="5dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Appel audio"
-                android:padding="8dp"
-                android:src="@android:drawable/ic_menu_call"
-                app:tint="#FFFFFF" />
+                android:contentDescription="@string/cd_audio_call"
+                android:src="@drawable/ic_phone_call_modern"
+                app:tint="@color/white" />
 
-            <ImageButton
+            <com.zegocloud.uikit.prebuilt.call.invite.widget.ZegoSendCallInvitationButton
                 android:id="@+id/ibVideoCall"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="4dp"
+                android:layout_marginEnd="3dp"
                 android:background="?attr/selectableItemBackgroundBorderless"
-                android:contentDescription="Appel vidéo"
-                android:padding="8dp"
-                android:src="@drawable/ic_videocam"
-                app:tint="#FFFFFF" />
+                android:contentDescription="@string/cd_video_call"
+                android:src="@drawable/ic_video_call_modern"
+                app:tint="@color/white" />
+
 
         </LinearLayout>
-
     </androidx.appcompat.widget.Toolbar>
+
+    <!-- Pinned Message Banner -->
+    <LinearLayout
+        android:id="@+id/layoutPinnedMessage"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/chat_reply_banner_bg"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="8dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_marginEnd="8dp"
+            android:src="@android:drawable/ic_menu_agenda"
+            app:tint="@color/colorPrimary" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/banner_pinned_message"
+                android:textColor="@color/colorPrimaryDark"
+                android:textSize="11sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvPinnedMessageText"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:textColor="@color/chat_quote_text_dark"
+                android:textSize="13sp" />
+        </LinearLayout>
+
+        <ImageButton
+            android:id="@+id/ibUnpinMessage"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            app:tint="@color/color_red_d32f2f" />
+    </LinearLayout>
 
     <!-- Messages -->
 
@@ -132,6 +184,66 @@
         android:clipToPadding="false"
         android:padding="8dp"
         android:scrollbars="vertical" />
+
+    <!-- Typing Indicator Bubble (User2 is typing with 3 dancing dots) -->
+    <LinearLayout
+        android:id="@+id/layoutTypingIndicator"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:gravity="start|center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="6dp"
+        android:paddingTop="2dp"
+        android:paddingEnd="60dp"
+        android:paddingBottom="6dp"
+        android:visibility="gone">
+
+        <com.google.android.material.imageview.ShapeableImageView
+            android:id="@+id/imgTypingAvatar"
+            android:layout_width="32dp"
+            android:layout_height="32dp"
+            android:layout_gravity="bottom"
+            android:layout_marginEnd="6dp"
+            android:scaleType="centerCrop"
+            android:src="@drawable/ic_profile"
+            app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
+
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/message_received_background"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="14dp"
+            android:paddingVertical="12dp">
+
+            <View
+                android:id="@+id/dot1"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:background="@drawable/circle_background"
+                android:backgroundTint="@color/nav_icon_color" />
+
+            <View
+                android:id="@+id/dot2"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/circle_background"
+                android:backgroundTint="@color/nav_icon_color" />
+
+            <View
+                android:id="@+id/dot3"
+                android:layout_width="8dp"
+                android:layout_height="8dp"
+                android:layout_marginStart="4dp"
+                android:background="@drawable/circle_background"
+                android:backgroundTint="@color/nav_icon_color" />
+
+        </LinearLayout>
+
+    </LinearLayout>
 
     <!-- Zone de saisie Messenger Style -->
 
@@ -190,7 +302,7 @@
                 android:contentDescription="Joindre une photo"
                 android:padding="8dp"
                 android:src="@android:drawable/ic_menu_gallery"
-                app:tint="#2196F3" />
+                app:tint="@color/color_blue_action" />
 
             <ImageButton
                 android:id="@+id/ibRecordAudio"
@@ -201,7 +313,7 @@
                 android:contentDescription="Message vocal"
                 android:padding="8dp"
                 android:src="@drawable/mic"
-                app:tint="#2196F3" />
+                app:tint="@color/color_blue_action" />
 
             <EditText
                 android:id="@+id/etMessage"
@@ -223,14 +335,12 @@
                 android:layout_width="42dp"
                 android:layout_height="42dp"
                 android:background="@drawable/circle_background"
-                android:backgroundTint="#2196F3"
+                android:backgroundTint="@color/color_blue_action"
                 android:contentDescription="Envoyer"
                 android:padding="10dp"
                 android:src="@android:drawable/ic_menu_send"
-                app:tint="#FFFFFF" />
+                app:tint="@color/white" />
 
         </LinearLayout>
-
     </LinearLayout>
-
 </LinearLayout>

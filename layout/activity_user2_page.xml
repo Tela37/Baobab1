@@ -4,17 +4,17 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="#F0F2F5"
+    android:background="@color/color_f0f2f5"
     android:orientation="vertical">
 
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbarUser2Page"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
+        android:background="@color/colorPrimary"
         android:visibility="gone"
         app:title="Page de l'utilisateur"
-        app:titleTextColor="#FFFFFF" />
+        app:titleTextColor="@color/white" />
 
     <androidx.core.widget.NestedScrollView
         android:layout_width="match_parent"
@@ -28,7 +28,7 @@
             android:orientation="vertical"
             android:paddingBottom="80dp">
 
-            <!-- 1. Cover Photo & 2. Profile Avatar Header -->
+            <!-- Cover Photo & Profile Avatar Header -->
             <FrameLayout
                 android:layout_width="match_parent"
                 android:layout_height="260dp">
@@ -38,24 +38,23 @@
                     android:id="@+id/imgUser2Cover"
                     android:layout_width="match_parent"
                     android:layout_height="260dp"
-                    android:background="#2196F3"
+                    android:background="@color/color_blue_action"
                     android:contentDescription="Photo de couverture"
                     android:scaleType="centerCrop" />
 
-                <!-- Profile Avatar overlapping cover with Story Ring & Status Indicator -->
+                <!-- Profile Avatar overlapping cover -->
                 <FrameLayout
                     android:layout_width="130dp"
                     android:layout_height="130dp"
                     android:layout_gravity="bottom|center_horizontal"
                     android:layout_marginBottom="5dp">
 
-                    <!-- Outer ring for Story indicator (blue when has story) -->
                     <View
                         android:id="@+id/viewStoryRing"
                         android:layout_width="match_parent"
                         android:layout_height="match_parent"
                         android:background="@drawable/circle_background"
-                        android:backgroundTint="#2196F3"
+                        android:backgroundTint="@color/color_blue_action"
                         android:visibility="gone" />
 
                     <com.google.android.material.imageview.ShapeableImageView
@@ -69,7 +68,6 @@
                         android:src="@drawable/ic_profile"
                         app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full" />
 
-                    <!-- Online / Last seen time badge (e.g. 4 heures) -->
                     <TextView
                         android:id="@+id/tvUser2LastSeen"
                         android:layout_width="wrap_content"
@@ -77,12 +75,12 @@
                         android:layout_gravity="bottom|center_horizontal"
                         android:layout_marginBottom="4dp"
                         android:background="@drawable/comment_input_background"
-                        android:backgroundTint="#E8F5E9"
+                        android:backgroundTint="@color/chat_reply_banner_bg"
                         android:elevation="4dp"
                         android:paddingHorizontal="8dp"
                         android:paddingVertical="2dp"
-                        android:text="Actif"
-                        android:textColor="#2E7D32"
+                        android:text="@string/status_active"
+                        android:textColor="@color/colorPrimary"
                         android:textSize="10sp"
                         android:textStyle="bold" />
 
@@ -90,7 +88,7 @@
 
             </FrameLayout>
 
-            <!-- 3. Name, Bio & 4, 8. Stats (Amis, Publications) -->
+            <!-- Name, Bio & Stats -->
             <LinearLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -110,8 +108,8 @@
                         android:id="@+id/tvProfileUserName"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Nom de l'utilisateur"
-                        android:textColor="#000000"
+                        android:text="@string/placeholder_username"
+                        android:textColor="@color/black_hex"
                         android:textSize="22sp"
                         android:textStyle="bold" />
 
@@ -119,9 +117,11 @@
                         android:id="@+id/tvUser2Badge"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_gravity="center_vertical"
                         android:layout_marginStart="4dp"
-                        android:text=" 🔵"
-                        android:textSize="14sp"
+                        app:drawableStartCompat="@drawable/ic_verified_badge"
+                        android:contentDescription="@string/verified_account"
+                        android:text=""
                         android:visibility="gone" />
 
                 </LinearLayout>
@@ -131,8 +131,8 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="2dp"
-                    android:text="Bio / Devise"
-                    android:textColor="#555555"
+                    android:text="@string/placeholder_bio"
+                    android:textColor="@color/grey_555555"
                     android:textSize="13sp" />
 
                 <TextView
@@ -140,12 +140,12 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="6dp"
-                    android:text="0 ami(e)s • 0 publications"
-                    android:textColor="#333333"
+                    android:text="@string/user2_stats_summary_default"
+                    android:textColor="@color/chat_quote_text_dark"
                     android:textSize="12sp"
                     android:textStyle="bold" />
 
-                <!-- 6. Action Buttons: Message & Ami(e)s / Ajouter -->
+                <!-- Action Buttons: Add Friend & Message -->
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
@@ -158,7 +158,7 @@
                         android:layout_width="0dp"
                         android:layout_height="42dp"
                         android:layout_weight="1"
-                        android:text="👤 Ajouter"
+                        android:text="@string/btn_user2_friends"
                         android:textAllCaps="false"
                         android:textSize="13sp" />
 
@@ -168,8 +168,8 @@
                         android:layout_height="42dp"
                         android:layout_marginStart="8dp"
                         android:layout_weight="1"
-                        android:backgroundTint="#2196F3"
-                        android:text="💬 Message"
+                        android:backgroundTint="@color/color_blue_action"
+                        android:text="@string/btn_message"
                         android:textAllCaps="false"
                         android:textColor="@color/white"
                         android:textSize="13sp" />
@@ -178,7 +178,55 @@
 
             </LinearLayout>
 
-            <!-- 7. Quick Info / En un coup d'œil (Ville, profession, téléphone, etc. avec masquage si privé) -->
+            <!-- Tabs: Tous, Photos, Reels -->
+            <HorizontalScrollView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="@color/white"
+                android:paddingHorizontal="12dp"
+                android:paddingVertical="8dp"
+                android:scrollbars="none">
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/comment_input_background"
+                        android:backgroundTint="@color/color_status_blue_bg"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/tab_all"
+                        android:textColor="@color/color_blue_action"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/user_page_photo"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/tab_photos"
+                        android:textColor="@color/grey_555555" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:paddingHorizontal="16dp"
+                        android:paddingVertical="6dp"
+                        android:text="@string/tab_reels"
+                        android:textColor="@color/grey_555555" />
+
+                </LinearLayout>
+
+            </HorizontalScrollView>
+
+            <!-- Quick Info / En un coup d'œil -->
             <com.google.android.material.card.MaterialCardView
                 android:id="@+id/cardQuickInfo"
                 android:layout_width="match_parent"
@@ -196,8 +244,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="En un coup d'œil 📌"
-                        android:textColor="#000000"
+                        android:text="@string/section_at_a_glance"
+                        android:textColor="@color/black_hex"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -207,8 +255,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
                         android:drawablePadding="10dp"
-                        android:text="Habite à..."
-                        android:textColor="#444444"
+                        android:text="@string/placeholder_location"
+                        android:textColor="@color/grey_444444"
                         android:textSize="14sp"
                         app:drawableStartCompat="@android:drawable/ic_menu_compass" />
 
@@ -218,8 +266,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:drawablePadding="10dp"
-                        android:text="Profession..."
-                        android:textColor="#444444"
+                        android:text="@string/placeholder_profession"
+                        android:textColor="@color/grey_444444"
                         android:textSize="14sp"
                         app:drawableStartCompat="@android:drawable/ic_menu_agenda" />
 
@@ -229,8 +277,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:drawablePadding="10dp"
-                        android:text="Né(e) le..."
-                        android:textColor="#444444"
+                        android:text="@string/placeholder_birthdate"
+                        android:textColor="@color/grey_444444"
                         android:textSize="14sp"
                         app:drawableStartCompat="@android:drawable/ic_menu_my_calendar" />
 
@@ -240,8 +288,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:drawablePadding="10dp"
-                        android:text="Téléphone..."
-                        android:textColor="#444444"
+                        android:text="@string/hint_phone_ellipsis"
+                        android:textColor="@color/grey_444444"
                         android:textSize="14sp"
                         app:drawableStartCompat="@android:drawable/ic_menu_call" />
 
@@ -249,7 +297,7 @@
 
             </com.google.android.material.card.MaterialCardView>
 
-            <!-- Post Creation Box (Écrire sur le profil) -->
+            <!-- Section Ami(e)s -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
@@ -264,98 +312,210 @@
                     android:orientation="vertical"
                     android:padding="12dp">
 
-                    <EditText
-                        android:id="@+id/etPostContent"
+                    <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:background="@android:drawable/editbox_background_normal"
-                        android:hint="@string/publier_sur_ce_profil"
-                        android:inputType="textMultiLine"
-                        android:minHeight="80dp"
-                        android:padding="10dp"
-                        android:textSize="14sp" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
 
-                    <!-- Aperçu de l'image sélectionnée -->
-                    <RelativeLayout
-                        android:id="@+id/layoutSelectedImage"
+                        <TextView
+                            android:layout_width="0dp"
+                            android:layout_height="wrap_content"
+                            android:layout_weight="1"
+                            android:text="@string/title_friends"
+                            android:textColor="@color/black_hex"
+                            android:textSize="16sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="@string/btn_see_all"
+                            android:textColor="@color/color_blue_action"
+                            android:textSize="14sp" />
+                    </LinearLayout>
+
+                    <HorizontalScrollView
                         android:layout_width="match_parent"
-                        android:layout_height="150dp"
+                        android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:visibility="gone">
+                        android:scrollbars="none">
 
-                        <ImageView
-                            android:id="@+id/imgSelectedPostImage"
-                            android:layout_width="match_parent"
-                            android:layout_height="match_parent"
-                            android:scaleType="centerCrop" />
+                        <LinearLayout
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal">
 
-                        <ImageButton
-                            android:id="@+id/btnRemoveSelectedImage"
-                            android:layout_width="36dp"
-                            android:layout_height="36dp"
-                            android:layout_alignParentTop="true"
-                            android:layout_alignParentEnd="true"
-                            android:layout_margin="8dp"
-                            android:background="@drawable/badge_background"
-                            android:backgroundTint="#99000000"
-                            android:src="@android:drawable/ic_menu_close_clear_cancel"
-                            app:tint="#FFFFFF" />
-                    </RelativeLayout>
+                            <LinearLayout
+                                android:layout_width="85dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <ImageView
+                                    android:layout_width="80dp"
+                                    android:layout_height="80dp"
+                                    android:contentDescription="Ami"
+                                    android:scaleType="centerCrop"
+                                    android:src="@drawable/ic_profile" />
+
+                                <TextView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:text="Defibi Reine"
+                                    android:textAlignment="center"
+                                    android:textColor="@color/chat_quote_text_dark"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+
+                            <LinearLayout
+                                android:layout_width="85dp"
+                                android:layout_height="wrap_content"
+                                android:layout_marginEnd="8dp"
+                                android:gravity="center"
+                                android:orientation="vertical">
+
+                                <ImageView
+                                    android:layout_width="80dp"
+                                    android:layout_height="80dp"
+                                    android:contentDescription="Ami"
+                                    android:scaleType="centerCrop"
+                                    android:src="@drawable/ic_profile" />
+
+                                <TextView
+                                    android:layout_width="match_parent"
+                                    android:layout_height="wrap_content"
+                                    android:layout_marginTop="4dp"
+                                    android:ellipsize="end"
+                                    android:maxLines="2"
+                                    android:text="Carole Assem"
+                                    android:textAlignment="center"
+                                    android:textColor="@color/chat_quote_text_dark"
+                                    android:textSize="12sp" />
+                            </LinearLayout>
+                        </LinearLayout>
+                    </HorizontalScrollView>
+                </LinearLayout>
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section Toutes les publications -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="12dp"
+                android:layout_marginBottom="8dp"
+                android:orientation="vertical">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/title_all_publications"
+                    android:textColor="@color/black_hex"
+                    android:textSize="16sp"
+                    android:textStyle="bold" />
+
+                <!-- Post Creation Box (Écrire sur le profil) -->
+                <com.google.android.material.card.MaterialCardView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    app:cardCornerRadius="10dp"
+                    app:cardElevation="2dp">
 
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal">
+                        android:orientation="vertical"
+                        android:padding="12dp">
 
-                        <ImageButton
-                            android:id="@+id/ibAttachImage"
-                            android:layout_width="40dp"
-                            android:layout_height="40dp"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Joindre une photo"
-                            android:src="@android:drawable/ic_menu_gallery"
-                            app:tint="#2196F3" />
-
-                        <View
-                            android:layout_width="0dp"
-                            android:layout_height="0dp"
-                            android:layout_weight="1" />
-
-                        <Button
-                            android:id="@+id/btnPublishPost"
-                            android:layout_width="wrap_content"
-                            android:layout_height="38dp"
-                            android:backgroundTint="#2196F3"
-                            android:text="Publier"
-                            android:textColor="#FFFFFF"
+                        <EditText
+                            android:id="@+id/etPostContent"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:background="@android:drawable/editbox_background_normal"
+                            android:hint="@string/publier_sur_ce_profil"
+                            android:inputType="textMultiLine"
+                            android:minHeight="80dp"
+                            android:padding="10dp"
                             android:textSize="14sp" />
 
+                        <!-- Aperçu de l'image sélectionnée -->
+                        <RelativeLayout
+                            android:id="@+id/layoutSelectedImage"
+                            android:layout_width="match_parent"
+                            android:layout_height="150dp"
+                            android:layout_marginTop="8dp"
+                            android:visibility="gone">
+
+                            <ImageView
+                                android:id="@+id/imgSelectedPostImage"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:scaleType="centerCrop" />
+
+                            <ImageButton
+                                android:id="@+id/btnRemoveSelectedImage"
+                                android:layout_width="36dp"
+                                android:layout_height="36dp"
+                                android:layout_alignParentTop="true"
+                                android:layout_alignParentEnd="true"
+                                android:layout_margin="8dp"
+                                android:background="@drawable/badge_background"
+                                android:backgroundTint="@color/color_overlay_99000000"
+                                android:src="@android:drawable/ic_menu_close_clear_cancel"
+                                app:tint="@color/white" />
+                        </RelativeLayout>
+
+                        <LinearLayout
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="8dp"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal">
+
+                            <ImageButton
+                                android:id="@+id/ibAttachImage"
+                                android:layout_width="40dp"
+                                android:layout_height="40dp"
+                                android:background="?attr/selectableItemBackgroundBorderless"
+                                android:contentDescription="Joindre une photo"
+                                android:src="@android:drawable/ic_menu_gallery"
+                                app:tint="@color/color_blue_action" />
+
+                            <View
+                                android:layout_width="0dp"
+                                android:layout_height="0dp"
+                                android:layout_weight="1" />
+
+                            <Button
+                                android:id="@+id/btnPublishPost"
+                                android:layout_width="wrap_content"
+                                android:layout_height="38dp"
+                                android:backgroundTint="@color/color_blue_action"
+                                android:text="@string/btn_publish"
+                                android:textColor="@color/white"
+                                android:textSize="14sp" />
+
+                        </LinearLayout>
+
                     </LinearLayout>
+                </com.google.android.material.card.MaterialCardView>
 
-                </LinearLayout>
-            </com.google.android.material.card.MaterialCardView>
+                <!-- RecyclerView for User2 Posts -->
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/rvUserPosts"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:nestedScrollingEnabled="false"
+                    tools:itemCount="2"
+                    tools:listitem="@layout/item_post" />
 
-            <!-- Titre Section Publications -->
-            <TextView
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:paddingHorizontal="16dp"
-                android:paddingVertical="12dp"
-                android:text="Publications"
-                android:textColor="#2E7D32"
-                android:textSize="16sp"
-                android:textStyle="bold" />
-
-            <!-- Liste des publications (RecyclerView) -->
-            <androidx.recyclerview.widget.RecyclerView
-                android:id="@+id/rvUserPosts"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:nestedScrollingEnabled="false"
-                tools:itemCount="2"
-                tools:listitem="@layout/item_post" />
+            </LinearLayout>
 
         </LinearLayout>
 

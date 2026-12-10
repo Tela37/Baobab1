@@ -29,13 +29,13 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:background="#2E7D32"
+                    android:background="@color/colorPrimary"
                     android:paddingStart="6dp"
                     android:paddingTop="2dp"
                     android:paddingEnd="6dp"
                     android:paddingBottom="2dp"
-                    android:text="Sponsorisé"
-                    android:textColor="#FFFFFF"
+                    android:text="@string/sponsored_ad"
+                    android:textColor="@color/white"
                     android:textSize="10sp"
                     android:textStyle="bold" />
 
@@ -44,7 +44,7 @@
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:layout_marginStart="8dp"
-                    android:contentDescription="Icone de l'annonce"
+                    android:contentDescription="@string/ad_icon_desc"
                     android:scaleType="centerCrop" />
 
                 <TextView
@@ -53,7 +53,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="8dp"
                     android:layout_weight="1"
-                    android:textColor="#000000"
+                    android:textColor="@color/black_hex"
                     android:textSize="15sp"
                     android:textStyle="bold" />
 
@@ -72,7 +72,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:textColor="#444444"
+                android:textColor="@color/grey_444444"
                 android:textSize="14sp" />
 
             <!-- Bouton d'action (Call to Action) -->
@@ -81,9 +81,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:backgroundTint="#2196F3"
-                android:text="En savoir plus"
-                android:textColor="#FFFFFF" />
+                android:backgroundTint="@color/color_blue_action"
+                android:text="@string/btn_learn_more"
+                android:textColor="@color/white" />
 
         </LinearLayout>
 

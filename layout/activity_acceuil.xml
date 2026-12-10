@@ -17,17 +17,17 @@
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="#2E7D32"
+            android:background="@color/colorPrimary"
             app:title="@string/app_title_login"
-            app:titleTextColor="#FFFFFF" />
+            app:titleTextColor="@color/white" />
 
         <TextView
             android:id="@+id/tvAppAnnouncement"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="#FFC107"
+            android:background="@color/color_amber_ffc107"
             android:padding="12dp"
-            android:textColor="#000000"
+            android:textColor="@color/black"
             android:textSize="14sp"
             android:visibility="gone" />
 
@@ -54,14 +54,14 @@
                     <androidx.recyclerview.widget.RecyclerView
                         android:id="@+id/rvStories"
                         android:layout_width="match_parent"
-                        android:layout_height="wrap_content"
+                        android:layout_height="176dp"
                         android:background="?attr/colorSurface"
                         android:clipToPadding="false"
                         android:orientation="horizontal"
                         android:paddingStart="8dp"
                         android:paddingEnd="8dp"
                         app:layoutManager="androidx.recyclerview.widget.LinearLayoutManager"
-                        tools:itemCount="2"
+                        tools:itemCount="1"
                         tools:listitem="@layout/item_story" />
 
                     <!-- Formulaire de publication -->
@@ -134,10 +134,10 @@
                                     android:layout_width="48dp"
                                     android:layout_height="48dp"
                                     android:layout_gravity="center"
-                                    android:background="#80000000"
+                                    android:background="@color/color_overlay_80000000"
                                     android:padding="8dp"
                                     android:src="@android:drawable/ic_media_play"
-                                    app:tint="#FFFFFF" />
+                                    app:tint="@color/white" />
 
                                 <ImageButton
                                     android:id="@+id/ibRemoveVideoPreview"
@@ -145,9 +145,9 @@
                                     android:layout_height="32dp"
                                     android:layout_gravity="top|end"
                                     android:layout_margin="8dp"
-                                    android:background="#80000000"
+                                    android:background="@color/color_overlay_80000000"
                                     android:src="@android:drawable/ic_menu_close_clear_cancel"
-                                    app:tint="#FFFFFF" />
+                                    app:tint="@color/white" />
 
                             </FrameLayout>
 
@@ -219,7 +219,7 @@
                         android:clipToPadding="false"
                         android:nestedScrollingEnabled="false"
                         android:paddingBottom="80dp"
-                        tools:itemCount="2"
+                        tools:itemCount="1"
                         tools:listitem="@layout/item_post" />
 
                 </LinearLayout>
@@ -233,7 +233,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_gravity="bottom"
-            android:background="#FAFAFA"
+            android:background="@color/color_fafafa"
             android:visibility="gone" />
 
         <!-- Barre de Navigation Inférieure (Bottom Navigation Bar) -->

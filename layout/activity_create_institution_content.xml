@@ -4,21 +4,24 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
+    android:clipToPadding="false"
+    android:fillViewport="true"
     android:background="?android:attr/windowBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:clipToPadding="false"
         android:orientation="vertical"
-        android:padding="16dp">
+        android:paddingBottom="120dp">
 
         <androidx.appcompat.widget.Toolbar
             android:id="@+id/toolbar"
             android:layout_width="match_parent"
             android:layout_height="?attr/actionBarSize"
-            android:background="?attr/colorPrimary"
-            app:title="Publier du contenu"
-            app:titleTextColor="@android:color/white" />
+            android:background="@color/colorPrimary"
+            app:title="@string/title_publish_content"
+            app:titleTextColor="@color/white" />
 
         <Spinner
             android:id="@+id/spinnerContentType"
@@ -32,7 +35,11 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:hint="Titre (ex: Résultats Concours / Conférence)"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginVertical="5dp"
+            android:background="@drawable/bg_et"
+            android:drawablePadding="7dp"
+            android:hint="@string/hint_content_title_ex"
             android:inputType="text"
             android:autofillHints="title"
             android:padding="12dp" />
@@ -43,7 +50,11 @@
             android:layout_height="140dp"
             android:layout_marginTop="12dp"
             android:gravity="top"
-            android:hint="Détails / Contenu..."
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginVertical="5dp"
+            android:background="@drawable/bg_et"
+            android:drawablePadding="7dp"
+            android:hint="@string/hint_content_details"
             android:inputType="textMultiLine"
             android:autofillHints="description"
             android:padding="12dp" />
@@ -53,9 +64,13 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:hint="Date, Lieu ou Lien URL (Optionnel)"
+            android:hint="@string/hint_content_extra"
             android:inputType="text"
             android:autofillHints="url"
+            android:layout_marginHorizontal="10dp"
+            android:layout_marginVertical="5dp"
+            android:drawablePadding="7dp"
+            android:background="@drawable/bg_et"
             android:padding="12dp" />
 
         <Button
@@ -63,11 +78,22 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            android:text="Publier"
-            android:textColor="@android:color/white"
-            android:backgroundTint="?attr/colorPrimary"
+            android:text="@string/publish"
+            android:background="@drawable/button"
+            android:textAllCaps="false"
+            android:textStyle="bold"
+            android:layout_marginHorizontal="40dp"
+            android:textColor="@color/white"
+            android:backgroundTint="@color/colorPrimary"
             android:padding="14dp" />
 
-    </LinearLayout>
+        <ProgressBar
+            android:id="@+id/progressBarPublish"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:layout_marginTop="24dp"
+            android:visibility="gone" />
 
+    </LinearLayout>
 </ScrollView>

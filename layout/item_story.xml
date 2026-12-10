@@ -35,7 +35,7 @@
             android:layout_width="match_parent"
             android:layout_height="30dp"
             android:layout_gravity="bottom"
-            android:background="#80000000"
+            android:background="@color/color_overlay_80000000"
             android:clickable="false"
             android:focusable="false" />
 
@@ -60,14 +60,14 @@
             android:layout_height="wrap_content"
             android:layout_gravity="top|end"
             android:layout_margin="8dp"
-            android:background="#2E7D32"
+            android:background="@color/colorPrimary"
             android:clickable="false"
             android:focusable="false"
             android:paddingStart="6dp"
             android:paddingTop="2dp"
             android:paddingEnd="6dp"
             android:paddingBottom="2dp"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textSize="10sp"
             android:textStyle="bold"
             android:visibility="gone" />
@@ -83,11 +83,11 @@
             android:ellipsize="end"
             android:focusable="false"
             android:maxLines="1"
-            android:shadowColor="#000000"
+            android:shadowColor="@color/black_hex"
             android:shadowDx="1"
             android:shadowDy="1"
             android:shadowRadius="2"
-            android:textColor="#FFFFFF"
+            android:textColor="@color/white"
             android:textSize="12sp"
             android:textStyle="bold" />
 
@@ -102,11 +102,11 @@
             android:layout_marginBottom="24dp"
             android:clickable="false"
             android:focusable="false"
-            android:shadowColor="#000000"
+            android:shadowColor="@color/black_hex"
             android:shadowDx="1"
             android:shadowDy="1"
             android:shadowRadius="2"
-            android:textColor="#E0E0E0"
+            android:textColor="@color/color_light_grey"
             android:textSize="10sp" />
 
     </FrameLayout>

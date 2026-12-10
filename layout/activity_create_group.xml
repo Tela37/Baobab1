@@ -10,9 +10,9 @@
         android:id="@+id/toolbarCreateGroup"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
-        app:title="Créer un nouveau groupe"
-        app:titleTextColor="#FFFFFF" />
+        android:background="@color/colorPrimary"
+        app:title="@string/title_create_group"
+        app:titleTextColor="@color/white" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -28,7 +28,7 @@
             android:layout_marginVertical="5dp"
             android:background="@drawable/bg_et"
             android:drawablePadding="7dp"
-            android:hint="Nom du groupe."
+            android:hint="@string/hint_group_name"
             android:inputType="textCapSentences"
             android:padding="14sp"
             android:maxLength="40"
@@ -41,8 +41,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="16dp"
-            android:text="Sélectionner des membres depuis vos amis :"
-            android:textColor="#2196F3"
+            android:text="@string/label_select_group_members"
+            android:textColor="@color/color_blue_action"
             android:textSize="14sp"
             android:textStyle="bold" />
 
@@ -60,8 +60,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_margin="16dp"
-        android:backgroundTint="#2196F3"
-        android:text="Créer le groupe"
-        android:textColor="#FFFFFF" />
+        android:backgroundTint="@color/color_blue_action"
+        android:text="@string/btn_create_group_action"
+        android:textColor="@color/white" />
 
 </LinearLayout>

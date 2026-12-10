@@ -4,14 +4,14 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="#F5F5F5">
+    android:background="@color/color_f5f5f5">
 
     <androidx.appcompat.widget.Toolbar
         android:id="@+id/toolbarLearning"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
-        app:titleTextColor="#FFFFFF" />
+        android:background="@color/colorPrimary"
+        app:titleTextColor="@color/white" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -41,10 +41,10 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="📊 Tableau de bord étudiant"
+                        android:text="@string/title_student_dashboard"
                         android:textSize="18sp"
                         android:textStyle="bold"
-                        android:textColor="#2E7D32" />
+                        android:textColor="@color/colorPrimary" />
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -66,13 +66,13 @@
                                 android:text="0"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
-                                android:textColor="#000000" />
+                                android:textColor="@color/black_hex" />
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Documents lus"
+                                android:text="@string/label_documents_read"
                                 android:textSize="12sp"
-                                android:textColor="#757575" />
+                                android:textColor="@color/nav_icon_color" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -88,13 +88,13 @@
                                 android:text="0"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
-                                android:textColor="#000000" />
+                                android:textColor="@color/black_hex" />
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Téléchargés"
+                                android:text="@string/label_courses_downloaded"
                                 android:textSize="12sp"
-                                android:textColor="#757575" />
+                                android:textColor="@color/nav_icon_color" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -110,13 +110,13 @@
                                 android:text="0h"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
-                                android:textColor="#000000" />
+                                android:textColor="@color/black_hex" />
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Temps d'étude"
+                                android:text="@string/label_study_time"
                                 android:textSize="12sp"
-                                android:textColor="#757575" />
+                                android:textColor="@color/nav_icon_color" />
                         </LinearLayout>
 
                         <LinearLayout
@@ -132,13 +132,13 @@
                                 android:text="0"
                                 android:textSize="20sp"
                                 android:textStyle="bold"
-                                android:textColor="#000000" />
+                                android:textColor="@color/black_hex" />
                             <TextView
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
-                                android:text="Quiz réussis"
+                                android:text="@string/label_quizzes_passed"
                                 android:textSize="12sp"
-                                android:textColor="#757575" />
+                                android:textColor="@color/nav_icon_color" />
                         </LinearLayout>
 
                     </LinearLayout>
@@ -153,7 +153,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="📖 Bibliothèque Numérique"
+                android:text="@string/btn_digital_library"
                 style="?attr/materialButtonOutlinedStyle" />
 
             <Button
@@ -161,7 +161,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="🎓 Annales d'Examens &amp; Concours (Tchad)"
+                android:text="@string/btn_exam_annales"
                 style="?attr/materialButtonOutlinedStyle" />
 
             <Button
@@ -169,7 +169,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="❓ Quiz de Révision Interactifs"
+                android:text="@string/btn_interactive_quiz"
                 style="?attr/materialButtonOutlinedStyle" />
 
             <Button
@@ -177,7 +177,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginBottom="12dp"
-                android:text="⭐ Mes Favoris &amp; Hors-Ligne"
+                android:text="@string/title_favorites_offline"
                 style="?attr/materialButtonOutlinedStyle" />
 
         </LinearLayout>

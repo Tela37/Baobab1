@@ -16,7 +16,7 @@
         android:scaleType="centerCrop"
         android:src="@drawable/person"
         app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full"
-        android:contentDescription="Avatar" />
+        android:contentDescription="@string/avatar_description" />
 
     <TextView
         android:id="@+id/tvDialogUserName"
@@ -26,7 +26,7 @@
         android:layout_marginStart="14dp"
         android:textSize="16sp"
         android:textStyle="bold"
-        android:textColor="#212121"
-        android:text="Nom Utilisateur" />
+        android:textColor="@color/color_212121"
+        android:text="@string/user_select_name_placeholder" />
 
 </LinearLayout>

@@ -9,9 +9,9 @@
         android:id="@+id/toolbar"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
-        app:title="Publicités &amp; Partenaires 📢"
-        app:titleTextColor="#FFFFFF" />
+        android:background="@color/colorPrimary"
+        app:title="@string/title_publicite"
+        app:titleTextColor="@color/white" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -46,18 +46,49 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Espace Sponsorisé"
-                        android:textColor="#2196F3"
+                        android:text="@string/sponsor_space_title"
+                        android:textColor="@color/color_blue_action"
                         android:textSize="18sp"
                         android:textStyle="bold" />
 
                     <TextView
+                        android:id="@+id/espaceSponsore"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="6dp"
                         android:text="@string/sponsor_info"
-                        android:textColor="#666666"
+                        android:textColor="@color/chat_counter_text"
                         android:textSize="14sp" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Bouton pour suivre la pub -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <Button
+                        android:id="@+id/btnSuivrePub"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:backgroundTint="@color/color_blue_action"
+                        android:text="@string/btn_suivre_pub"
+                        android:textColor="@color/white"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
 
                 </LinearLayout>
 
@@ -82,8 +113,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Annonce sponsorisée"
-                        android:textColor="#333333"
+                        android:text="@string/sponsored_ad_title"
+                        android:textColor="@color/chat_quote_text_dark"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -92,8 +123,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="Vous pouvez visionner une annonce plein écran si vous le souhaitez."
-                        android:textColor="#777777"
+                        android:text="@string/fullscreen_ad_desc"
+                        android:textColor="@color/grey_777777"
                         android:textSize="13sp" />
 
                     <Button
@@ -101,9 +132,9 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:backgroundTint="#2196F3"
-                        android:text="Visionner une annonce"
-                        android:textColor="#FFFFFF" />
+                        android:backgroundTint="@color/color_blue_action"
+                        android:text="@string/btn_watch_ad"
+                        android:textColor="@color/white" />
 
                 </LinearLayout>
 
@@ -128,8 +159,8 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Vidéo Récompensée"
-                        android:textColor="#333333"
+                        android:text="@string/rewarded_video_title"
+                        android:textColor="@color/chat_quote_text_dark"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
@@ -138,8 +169,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="4dp"
                         android:gravity="center"
-                        android:text="Regardez la vidéo complète pour obtenir votre badge de profil."
-                        android:textColor="#777777"
+                        android:text="@string/rewarded_video_desc"
+                        android:textColor="@color/grey_777777"
                         android:textSize="13sp" />
 
                     <Button
@@ -147,17 +178,17 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp"
-                        android:backgroundTint="#4CAF50"
-                        android:text="Regarder la vidéo récompensée (+1 Badge)"
-                        android:textColor="#FFFFFF" />
+                        android:backgroundTint="@color/green"
+                        android:text="@string/btn_watch_rewarded_video"
+                        android:textColor="@color/white" />
 
                     <TextView
                         android:id="@+id/tvRewardStatus"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="Récompenses obtenues : 0 🏆"
-                        android:textColor="#4CAF50"
+                        android:text="@string/reward_status_sample"
+                        android:textColor="@color/green"
                         android:textSize="13sp"
                         android:textStyle="bold" />
                     <TextView
@@ -165,10 +196,120 @@
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginTop="8dp"
-                        android:text="(Le badge est simplement un badge de profil Baobab)"
-                        android:textColor="#4CAF50"
+                        android:text="@string/reward_badge_note"
+                        android:textColor="@color/green"
                         android:textSize="13sp"
                         android:textStyle="bold" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section Interstitiel avec récompense -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_interstitiel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/rewarded_interstitial_title"
+                        android:textColor="@color/chat_quote_text_dark"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="@string/rewarded_interstitial_desc"
+                        android:textColor="@color/grey_777777"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnShowRewardedInterstitial"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:backgroundTint="@color/color_orange_reaction"
+                        android:text="@string/btn_watch_ad"
+                        android:textColor="@color/white" />
+
+                    <TextView
+                        android:id="@+id/tvRewardedInterstitialStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:text="@string/rewarded_interstitial_status_sample"
+                        android:textColor="@color/color_orange_reaction"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                </LinearLayout>
+
+            </com.google.android.material.card.MaterialCardView>
+
+            <!-- Section Natif Avancé -->
+            <com.google.android.material.card.MaterialCardView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="16dp"
+                app:cardCornerRadius="12dp"
+                app:cardElevation="2dp"
+                app:strokeWidth="0dp">
+
+                <LinearLayout
+                    android:id="@+id/ll_native_advanced"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:background="?attr/selectableItemBackground"
+                    android:gravity="center"
+                    android:orientation="vertical"
+                    android:padding="16dp">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/native_advanced_title"
+                        android:textColor="@color/chat_quote_text_dark"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center"
+                        android:text="@string/native_advanced_desc"
+                        android:textColor="@color/grey_777777"
+                        android:textSize="13sp" />
+
+                    <Button
+                        android:id="@+id/btnShowNativeAd"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:backgroundTint="@color/colorPrimary"
+                        android:text="@string/btn_watch_native_ad"
+                        android:textColor="@color/white" />
 
                 </LinearLayout>
 
@@ -190,7 +331,5 @@
                 android:layout_marginTop="8dp" />
 
         </LinearLayout>
-
     </ScrollView>
-
 </LinearLayout>

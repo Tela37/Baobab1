@@ -6,11 +6,11 @@
     android:orientation="vertical"
     android:padding="8dp">
 
-    <ImageView
+    <td.teladoum.baobab.ui.learning.ZoomImageView
         android:id="@+id/imgPdfPage"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:adjustViewBounds="true"
-        android:scaleType="fitCenter" />
+        android:scaleType="matrix" />
 
 </LinearLayout>

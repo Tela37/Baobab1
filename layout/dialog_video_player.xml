@@ -4,7 +4,7 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:layout_gravity="center"
-    android:background="#000000">
+    android:background="@color/black_hex">
 
     <!-- Lecteur Vidéo Plein Écran -->
     <VideoView
@@ -23,12 +23,12 @@
         android:layout_marginTop="20dp"
         android:layout_marginEnd="20dp"
         android:background="@drawable/badge_background"
-        android:backgroundTint="#80000000"
-        android:contentDescription="Fermer le lecteur vidéo"
+        android:backgroundTint="@color/color_overlay_80000000"
+        android:contentDescription="@string/video_player_close_description"
         android:elevation="24dp"
         android:padding="12dp"
         android:src="@android:drawable/ic_menu_close_clear_cancel"
         android:translationZ="24dp"
-        app:tint="#FFFFFF" />
+        app:tint="@color/white" />
 
 </RelativeLayout>

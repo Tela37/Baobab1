@@ -46,7 +46,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center"
                 android:maxLines="2"
-                android:text="Créer une story"
+                android:text="@string/create_story"
                 android:textColor="?attr/colorOnSurface"
                 android:textSize="11sp"
                 android:textStyle="bold" />
@@ -60,13 +60,13 @@
             android:layout_height="32dp"
             android:layout_centerHorizontal="true"
             android:layout_marginTop="89dp"
-            android:background="#1877F2"
+            android:background="@color/color_facebook_blue"
             android:padding="4dp"
             android:src="@android:drawable/ic_input_add"
             app:shapeAppearanceOverlay="@style/ShapeAppearance.Material3.Corner.Full"
-            app:strokeColor="#FFFFFF"
+            app:strokeColor="@color/white"
             app:strokeWidth="2dp"
-            app:tint="#FFFFFF" />
+            app:tint="@color/white" />
 
     </RelativeLayout>
 

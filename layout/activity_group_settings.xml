@@ -10,9 +10,9 @@
         android:id="@+id/toolbarGroupSettings"
         android:layout_width="match_parent"
         android:layout_height="?attr/actionBarSize"
-        android:background="#2E7D32"
-        app:title="Gestion du Groupe ⚙️"
-        app:titleTextColor="#FFFFFF" />
+        android:background="@color/colorPrimary"
+        app:title="@string/title_group_settings"
+        app:titleTextColor="@color/white" />
 
     <ScrollView
         android:layout_width="match_parent"
@@ -24,13 +24,23 @@
             android:orientation="vertical"
             android:padding="20dp">
 
-            <!-- Section Modification Nom -->
+            <!-- Section Infos Générales & Nombre de Membres -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Informations du Groupe"
-                android:textColor="#2196F3"
+                android:text="@string/group_info_section"
+                android:textColor="@color/color_blue_action"
                 android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvTotalMembersCount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="@string/group_total_members_default"
+                android:textColor="@color/grey_555555"
+                android:textSize="14sp"
                 android:textStyle="bold" />
 
             <LinearLayout
@@ -38,14 +48,17 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
+                android:orientation="vertical">
 
                 <EditText
                     android:id="@+id/etEditGroupName"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
+                    android:layout_width="match_parent"
+                    android:layout_height="0dp"
                     android:layout_weight="1"
-                    android:hint="Nom du groupe"
+                    android:layout_marginVertical="5dp"
+                    android:background="@drawable/bg_et"
+                    android:padding="10dp"
+                    android:hint="@string/hint_group_name"
                     android:inputType="textCapSentences"
                     android:maxLength="40" />
 
@@ -53,15 +66,66 @@
                     android:id="@+id/btnSaveGroupName"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:background="@drawable/button"
                     android:layout_marginStart="8dp"
-                    android:text="Enregistrer" />
+                    android:text="@string/btn_save" />
 
             </LinearLayout>
 
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="#DDDDDD"
+                android:background="@color/grey_dddddd"
+                android:layout_marginVertical="16dp" />
+
+            <!-- Section Règles du Groupe -->
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="@string/group_rules_section"
+                android:textColor="@color/color_blue_action"
+                android:textSize="16sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvGroupRules"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@color/color_f5f5f5"
+                android:padding="10dp"
+                android:text="@string/group_settings_no_rules"
+                android:textColor="@color/chat_quote_text_dark"
+                android:textSize="14sp" />
+
+            <LinearLayout
+                android:id="@+id/layoutRulesEditSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="vertical"
+                android:visibility="gone">
+
+                <EditText
+                    android:id="@+id/etEditGroupRules"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:hint="@string/group_settings_rules_hint"
+                    android:inputType="textMultiLine"
+                    android:minLines="2" />
+
+                <Button
+                    android:id="@+id/btnSaveGroupRules"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:text="@string/group_settings_update_rules" />
+            </LinearLayout>
+
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/grey_dddddd"
                 android:layout_marginVertical="16dp" />
 
             <!-- Section Verrouillage Administrateur -->
@@ -81,15 +145,15 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Verrouiller le groupe 🔒"
+                        android:text="@string/group_lock_section"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Seuls les administrateurs pourront envoyer des messages"
-                        android:textColor="#777777"
+                        android:text="@string/group_lock_desc"
+                        android:textColor="@color/grey_777777"
                         android:textSize="13sp" />
 
                 </LinearLayout>
@@ -104,8 +168,54 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="#DDDDDD"
+                android:background="@color/grey_dddddd"
                 android:layout_marginVertical="16dp" />
+
+            <!-- Section Bloquer Conversations (Admin uniquement) -->
+            <LinearLayout
+                android:id="@+id/layoutBlockSection"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:visibility="gone">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/group_block_section"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="@string/group_block_desc"
+                        android:textColor="@color/grey_777777"
+                        android:textSize="13sp" />
+
+                </LinearLayout>
+
+                <com.google.android.material.switchmaterial.SwitchMaterial
+                    android:id="@+id/switchBlockGroup"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" />
+
+            </LinearLayout>
+
+            <View
+                android:id="@+id/dividerBlock"
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="@color/grey_dddddd"
+                android:layout_marginVertical="16dp"
+                android:visibility="gone" />
 
             <!-- Section Activer/Désactiver messages vocaux -->
             <LinearLayout
@@ -124,15 +234,15 @@
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Messages vocaux 🎙️"
+                        android:text="@string/group_voice_section"
                         android:textSize="16sp"
                         android:textStyle="bold" />
 
                     <TextView
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:text="Permettre aux membres d'envoyer des audios"
-                        android:textColor="#777777"
+                        android:text="@string/group_voice_desc"
+                        android:textColor="@color/grey_777777"
                         android:textSize="13sp" />
 
                 </LinearLayout>
@@ -148,15 +258,15 @@
             <View
                 android:layout_width="match_parent"
                 android:layout_height="1dp"
-                android:background="#DDDDDD"
+                android:background="@color/grey_dddddd"
                 android:layout_marginVertical="16dp" />
 
             <!-- Section Membres du Groupe -->
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Membres du Groupe"
-                android:textColor="#2196F3"
+                android:text="@string/group_members_section"
+                android:textColor="@color/color_blue_action"
                 android:textSize="16sp"
                 android:textStyle="bold" />
 
@@ -166,7 +276,7 @@
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
                 android:nestedScrollingEnabled="false"
-                tools:itemCount="3"
+                tools:itemCount="1"
                 tools:listitem="@layout/item_friend_select" />
 
             <Button
@@ -174,20 +284,46 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="16dp"
-                android:text="Ajouter des amis au groupe 👥"
+                android:text="@string/group_add_friends_action"
                 style="?attr/materialButtonOutlinedStyle" />
 
             <Button
                 android:id="@+id/btnClearGroupChat"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:backgroundTint="@color/color_dark_red"
+                android:text="@string/group_clear_history_action"
+                android:textColor="@color/white" />
+
+            <!-- Actions Membres : Quitter / Signaler -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
                 android:layout_marginTop="24dp"
-                android:backgroundTint="#B71C1C"
-                android:text="Effacer l'historique du groupe 🗑️"
-                android:textColor="#FFFFFF" />
+                android:orientation="horizontal">
 
+                <Button
+                    android:id="@+id/btnLeaveGroup"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginEnd="6dp"
+                    android:backgroundTint="@color/color_red_d32f2f"
+                    android:text="@string/group_settings_btn_leave"
+                    android:textColor="@color/white" />
+
+                <Button
+                    android:id="@+id/btnReportGroup"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="6dp"
+                    android:backgroundTint="@color/color_f57c00"
+                    android:text="@string/report_btn"
+                    android:textColor="@color/white" />
+
+            </LinearLayout>
         </LinearLayout>
-
     </ScrollView>
-
 </LinearLayout>
