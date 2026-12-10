@@ -3,7 +3,7 @@ package td.teladoum.baobab.models;
 /**
  * Modèle représentant un groupe de discussion.
  * Contient les informations de groupe, le créateur/administrateur,
- * le statut de verrouillage par l'administrateur (isLocked) et le nombre de membres.
+ * le statut de verrouillage, de blocage, les règles et le nombre de membres.
  */
 public class Group {
 
@@ -12,10 +12,12 @@ public class Group {
     private String icon;
     private int creatorId;
     private boolean isLocked;
+    private boolean isBlocked;
     private boolean isVoiceEnabled = true;
     private String createdAt;
     private int memberCount;
     private String lastMessage;
+    private String groupRules;
 
     public Group() {
     }
@@ -28,6 +30,7 @@ public class Group {
         this.isLocked = isLocked;
         this.createdAt = createdAt;
         this.memberCount = memberCount;
+        this.groupRules = "Respectez les membres et les règles du groupe.";
     }
 
     public int getId() {
@@ -70,6 +73,14 @@ public class Group {
         isLocked = locked;
     }
 
+    public boolean isBlocked() {
+        return isBlocked;
+    }
+
+    public void setBlocked(boolean blocked) {
+        isBlocked = blocked;
+    }
+
     public boolean isVoiceEnabled() {
         return isVoiceEnabled;
     }
@@ -101,5 +112,12 @@ public class Group {
     public void setLastMessage(String lastMessage) {
         this.lastMessage = lastMessage;
     }
-}
 
+    public String getGroupRules() {
+        return groupRules != null && !groupRules.trim().isEmpty() ? groupRules : "Respectez les membres et les règles du groupe.";
+    }
+
+    public void setGroupRules(String groupRules) {
+        this.groupRules = groupRules;
+    }
+}

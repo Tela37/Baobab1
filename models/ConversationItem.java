@@ -15,13 +15,17 @@ public class ConversationItem {
     private int unreadCount;
     private boolean isPrivate;
     private boolean isPinned;
+    private boolean isOnline;
+    private boolean isTyping;
+
+    private String lastMessageTime;
 
     public ConversationItem(int conversationId,
                             String userName,
                             String lastMessage,
                             String profileImage,
                             int unreadCount) {
-        this(conversationId, -1, userName, lastMessage, profileImage, unreadCount, false, false);
+        this(conversationId, -1, userName, lastMessage, profileImage, unreadCount, false, false, null);
     }
 
     public ConversationItem(int conversationId,
@@ -32,6 +36,18 @@ public class ConversationItem {
                             int unreadCount,
                             boolean isPrivate,
                             boolean isPinned) {
+        this(conversationId, otherUserId, userName, lastMessage, profileImage, unreadCount, isPrivate, isPinned, null);
+    }
+
+    public ConversationItem(int conversationId,
+                            int otherUserId,
+                            String userName,
+                            String lastMessage,
+                            String profileImage,
+                            int unreadCount,
+                            boolean isPrivate,
+                            boolean isPinned,
+                            String lastMessageTime) {
         this.conversationId = conversationId;
         this.otherUserId = otherUserId;
         this.userName = userName;
@@ -40,6 +56,7 @@ public class ConversationItem {
         this.unreadCount = unreadCount;
         this.isPrivate = isPrivate;
         this.isPinned = isPinned;
+        this.lastMessageTime = lastMessageTime;
     }
 
     public int getConversationId() {
@@ -80,6 +97,26 @@ public class ConversationItem {
 
     public void setPinned(boolean pinned) {
         isPinned = pinned;
+    }
+
+    public boolean isOnline() {
+        return isOnline;
+    }
+
+    public void setOnline(boolean online) {
+        isOnline = online;
+    }
+
+    public boolean isTyping() {
+        return isTyping;
+    }
+
+    public void setTyping(boolean typing) {
+        isTyping = typing;
+    }
+
+    public String getLastMessageTime() {
+        return lastMessageTime;
     }
 }
 

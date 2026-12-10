@@ -18,8 +18,6 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.db.AppDatabase;
-import td.teladoum.baobab.db.entities.PostEntity;
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.Post;
 import td.teladoum.baobab.models.User;
@@ -62,18 +60,18 @@ public class PostRepository {
     }
 
     public boolean createPost(int userId, String content, String imagePath) {
-        return createPost(userId, 0, content, imagePath, null, false);
+        return createPost(userId, content, imagePath, null);
     }
 
     public boolean createPost(int userId, String content, String imagePath, String videoPath) {
-        return createPost(userId, 0, content, imagePath, videoPath, false);
+        return createPost(userId, content, imagePath, videoPath, false);
     }
 
     public boolean createPost(int userId, String content, String imagePath, String videoPath, boolean isSensitive) {
-        return createPost(userId, 0, content, imagePath, videoPath, isSensitive);
+        return createPost(userId, content, imagePath, videoPath, isSensitive, -1);
     }
 
-    public boolean createPost(int userId, int targetUserId, String content, String imagePath, String videoPath, boolean isSensitive) {
+    public boolean createPost(int userId, String content, String imagePath, String videoPath, boolean isSensitive, int wallUserId) {
         if (isUserRestricted(userId)) {
             return false;
         }
@@ -85,43 +83,29 @@ public class PostRepository {
 
         Post post = new Post(id, userId, authorName, authorProfileImage, content, imagePath, videoPath, 0, false, createdAt);
         post.setSensitive(isSensitive);
-        post.setTargetUserId(targetUserId);
+        if (wallUserId > 0 && wallUserId != userId) {
+            post.setWallUserId(wallUserId);
+            String wallUserName = getUserName(wallUserId);
+            post.setWallUserName(wallUserName);
+        }
 
         postsCache.put(id, post);
+        saveCachedFeedPosts(context, new ArrayList<>(postsCache.values()));
 
-        boolean synced = false;
         if (isNetworkAvailable(context)) {
             try {
                 FirebaseHelper.getInstance().syncPostToRealtimeDb(post);
-                synced = true;
             } catch (Exception e) {
                 saveOfflinePost(context, post);
-                synced = false;
-                td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
                 if (context != null) {
                     es.dmoral.toasty.Toasty.info(context, context.getString(R.string.toast_post_saved_offline), es.dmoral.toasty.Toasty.LENGTH_LONG).show();
                 }
             }
         } else {
             saveOfflinePost(context, post);
-            synced = false;
-            td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
             if (context != null) {
                 es.dmoral.toasty.Toasty.info(context, context.getString(R.string.toast_post_saved_offline), es.dmoral.toasty.Toasty.LENGTH_LONG).show();
             }
-        }
-
-        saveCachedFeedPosts(context, new ArrayList<>(postsCache.values()), synced);
-
-        if (targetUserId > 0 && targetUserId != userId) {
-            notificationRepository.addNotification(
-                    targetUserId,
-                    userId,
-                    "POST_ON_WALL",
-                    "POST",
-                    id,
-                    "a publié une publication sur votre profil"
-            );
         }
 
         return true;
@@ -195,25 +179,7 @@ public class PostRepository {
     }
 
     public static void saveCachedFeedPosts(Context context, List<Post> posts) {
-        saveCachedFeedPosts(context, posts, true);
-    }
-
-    public static void saveCachedFeedPosts(Context context, List<Post> posts, boolean isSynced) {
         if (context == null || posts == null) return;
-        new Thread(() -> {
-            try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    List<PostEntity> entities = new ArrayList<>();
-                    for (Post p : posts) {
-                        PostEntity entity = PostEntity.fromModel(p, isSynced);
-                        if (entity != null) entities.add(entity);
-                    }
-                    db.postDao().insertPosts(entities);
-                }
-            } catch (Exception ignored) {}
-        }).start();
-
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREF_CACHED_FEED, Context.MODE_PRIVATE);
             JSONArray array = new JSONArray();
@@ -230,20 +196,6 @@ public class PostRepository {
     public static List<Post> getCachedFeedPosts(Context context) {
         List<Post> list = new ArrayList<>();
         if (context == null) return list;
-        try {
-            AppDatabase db = AppDatabase.getInstance(context);
-            if (db != null) {
-                List<PostEntity> entities = db.postDao().getAllPosts();
-                if (entities != null && !entities.isEmpty()) {
-                    for (PostEntity entity : entities) {
-                        Post p = entity.toModel();
-                        if (p != null) list.add(p);
-                    }
-                    return list;
-                }
-            }
-        } catch (Exception ignored) {}
-
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREF_CACHED_FEED, Context.MODE_PRIVATE);
             String jsonStr = prefs.getString(KEY_CACHED_FEED_JSON, "[]");
@@ -378,11 +330,6 @@ public class PostRepository {
             post.setSharesCount(sharesCount);
             post.setSensitive(isSensitive);
             post.setPinned(isPinned);
-
-            Long targetIdObj = snap.child("targetUserId").getValue(Long.class);
-            if (targetIdObj == null) targetIdObj = snap.child("target_user_id").getValue(Long.class);
-            if (targetIdObj != null) post.setTargetUserId(targetIdObj.intValue());
-
             return post;
         } catch (Exception e) {
             android.util.Log.e("PostRepository", "Manual snapToPost failed: " + e.getMessage(), e);
@@ -604,7 +551,12 @@ public class PostRepository {
             }
             map.put(post.getId(), post);
         }
-        List<Post> uniqueList = new ArrayList<>(map.values());
+        List<Post> uniqueList = new ArrayList<>();
+        for (Post post : map.values()) {
+            if (shouldShowPostToUser(post, currentUserId)) {
+                uniqueList.add(post);
+            }
+        }
         Collections.sort(uniqueList, (p1, p2) -> {
             String t1 = p1.getCreatedAt() != null ? p1.getCreatedAt() : "";
             String t2 = p2.getCreatedAt() != null ? p2.getCreatedAt() : "";
@@ -613,10 +565,19 @@ public class PostRepository {
         return uniqueList;
     }
 
+    public boolean shouldShowPostToUser(Post post, int currentUserId) {
+        if (post == null) return false;
+        if (post.getReportCount() <= 5) return true;
+        if (currentUserId == post.getUserId()) return true;
+        User u = userRepository.getUserById(currentUserId);
+        if (u != null && (u.isAdmin() || userRepository.isSuperAdmin(currentUserId))) return true;
+        return false;
+    }
+
     public List<Post> getPostsByUserId(int targetUserId, int currentUserId) {
         List<Post> result = new ArrayList<>();
         for (Post p : getAllPosts(currentUserId)) {
-            if (p.getUserId() == targetUserId || p.getTargetUserId() == targetUserId) {
+            if (p.getUserId() == targetUserId || p.getWallUserId() == targetUserId) {
                 result.add(p);
             }
         }
@@ -817,9 +778,11 @@ public class PostRepository {
 
         Post p = postsCache.get(postId);
         if (p != null) {
+            p.setReportCount(p.getReportCount() + 1);
             item.postContent = p.getContent();
             item.imagePath = p.getImagePath();
             item.videoPath = p.getVideoPath();
+            saveCachedFeedPosts(contextStatic, new ArrayList<>(postsCache.values()));
         }
 
         reportsCache.add(item);
@@ -858,6 +821,12 @@ public class PostRepository {
 
     public boolean isUserRestricted(int userId) {
         return false;
+    }
+
+    public static void clearCaches() {
+        postsCache.clear();
+        userReactionsMap.clear();
+        reportsCache.clear();
     }
 }
 

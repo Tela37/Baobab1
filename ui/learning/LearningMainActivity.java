@@ -12,7 +12,6 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
 
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.helpers.BottomNavigationHelper;
 import td.teladoum.baobab.utils.SessionManager;
 
 /**
@@ -24,25 +23,16 @@ public class LearningMainActivity extends AppCompatActivity {
     private SessionManager sessionManager;
     private TextView tvDocsRead, tvCoursesDown, tvStudyTime, tvQuizzesPassed;
 
+    /**
+     * Point d'entrée de l'activité principale d'apprentissage (tableau de bord des cours, progression, statistiques).
+     */
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_learning_main);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -55,7 +45,7 @@ public class LearningMainActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Baobab Learning 📖");
+            getSupportActionBar().setTitle(R.string.title_baobab_learning);
         }
 
         sessionManager = new SessionManager(this);
@@ -80,7 +70,7 @@ public class LearningMainActivity extends AppCompatActivity {
             if (progress != null) {
                 tvDocsRead.setText(String.valueOf(progress.getDocumentsReadCount()));
                 tvCoursesDown.setText(String.valueOf(progress.getCoursesDownloadedCount()));
-                tvStudyTime.setText(progress.getStudyTimeMinutes() / 60 + "h");
+                tvStudyTime.setText(getString(R.string.format_hours, progress.getStudyTimeMinutes() / 60));
                 tvQuizzesPassed.setText(String.valueOf(progress.getQuizzesPassedCount()));
             }
         });

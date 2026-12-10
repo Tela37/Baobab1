@@ -114,7 +114,7 @@ public class GeminiHelper {
         String[] langCodes = new String[]{"Français", "Anglais", "Arabe", "Chinois"};
 
         new androidx.appcompat.app.AlertDialog.Builder(context)
-                .setTitle("🌐 Traduire avec l'IA Gemini")
+                .setTitle(context.getString(R.string.ai_translate_title))
                 .setItems(languages, (dialog, which) -> {
                     String targetLang = langCodes[which];
                     es.dmoral.toasty.Toasty.info(context, "Traduction en " + targetLang + "...", es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
@@ -122,7 +122,7 @@ public class GeminiHelper {
                         @Override
                         public void onSuccess(String result) {
                             new androidx.appcompat.app.AlertDialog.Builder(context)
-                                    .setTitle("✨ Traduction IA (" + targetLang + ")")
+                                    .setTitle(context.getString(R.string.ai_translation_title_format, targetLang))
                                     .setMessage(result)
                                     .setPositiveButton("OK", null)
                                     .show();
@@ -159,7 +159,7 @@ public class GeminiHelper {
         etInput.setPadding(32, 24, 32, 24);
 
         new androidx.appcompat.app.AlertDialog.Builder(context)
-                .setTitle("🤖 Assistant d'Exercice IA Gemini")
+                .setTitle(context.getString(R.string.ai_exercise_assistant_title))
                 .setView(etInput)
                 .setPositiveButton("Résoudre", (dialog, which) -> {
                     String query = etInput.getText().toString().trim();
@@ -172,7 +172,7 @@ public class GeminiHelper {
                         @Override
                         public void onSuccess(String result) {
                             new androidx.appcompat.app.AlertDialog.Builder(context)
-                                    .setTitle("💡 Solution détaillée (IA)")
+                                    .setTitle(context.getString(R.string.ai_detailed_solution_title))
                                     .setMessage(result)
                                     .setPositiveButton("OK", null)
                                     .show();

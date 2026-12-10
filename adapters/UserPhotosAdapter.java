@@ -41,11 +41,17 @@ public class UserPhotosAdapter extends RecyclerView.Adapter<UserPhotosAdapter.Ph
     private final List<PhotoItem> photoList;
     private final OnPhotoClickListener listener;
 
+    /**
+     * Constructeur de l'adaptateur pour la galerie photos utilisateur.
+     */
     public UserPhotosAdapter(List<PhotoItem> photoList, OnPhotoClickListener listener) {
         this.photoList = photoList;
         this.listener = listener;
     }
 
+    /**
+     * Crée et initialise la vue pour chaque élément photo.
+     */
     @NonNull
     @Override
     public PhotoViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -53,6 +59,9 @@ public class UserPhotosAdapter extends RecyclerView.Adapter<UserPhotosAdapter.Ph
         return new PhotoViewHolder(view);
     }
 
+    /**
+     * Lie les données de la photo à la vue correspondante.
+     */
     @Override
     public void onBindViewHolder(@NonNull PhotoViewHolder holder, int position) {
         PhotoItem item = photoList.get(position);
@@ -66,6 +75,9 @@ public class UserPhotosAdapter extends RecyclerView.Adapter<UserPhotosAdapter.Ph
         });
     }
 
+    /**
+     * Retourne le nombre total de photos dans la liste.
+     */
     @Override
     public int getItemCount() {
         return photoList != null ? photoList.size() : 0;

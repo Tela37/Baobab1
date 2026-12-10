@@ -25,11 +25,17 @@ public class InstitutionAdapter extends RecyclerView.Adapter<InstitutionAdapter.
         void onInstitutionClick(Institution institution);
     }
 
+    /**
+     * Constructeur de l'adaptateur pour la liste des institutions.
+     */
     public InstitutionAdapter(List<Institution> institutionList, OnInstitutionClickListener listener) {
         this.institutionList = institutionList;
         this.listener = listener;
     }
 
+    /**
+     * Crée et initialise la vue pour chaque élément de la liste des institutions.
+     */
     @NonNull
     @Override
     public ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -37,11 +43,14 @@ public class InstitutionAdapter extends RecyclerView.Adapter<InstitutionAdapter.
         return new ViewHolder(view);
     }
 
+    /**
+     * Lie les données de l'institution aux vues de son ViewHolder correspondant.
+     */
     @Override
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         Institution inst = institutionList.get(position);
         holder.tvName.setText(inst.getName());
-        holder.tvType.setText((inst.getType() != null ? inst.getType() : "Établissement") + " • " + (inst.getCity() != null ? inst.getCity() : ""));
+        holder.tvType.setText((inst.getType() != null ? inst.getType() : holder.itemView.getContext().getString(R.string.adapter_institution_default_type)) + " • " + (inst.getCity() != null ? inst.getCity() : ""));
         holder.tvDesc.setText(inst.getDescription());
 
         if (inst.getLogoUrl() != null && !inst.getLogoUrl().isEmpty()) {
@@ -58,6 +67,9 @@ public class InstitutionAdapter extends RecyclerView.Adapter<InstitutionAdapter.
         });
     }
 
+    /**
+     * Retourne le nombre total d'institutions dans la liste.
+     */
     @Override
     public int getItemCount() {
         return institutionList.size();

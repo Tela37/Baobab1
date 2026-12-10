@@ -32,6 +32,9 @@ public class FirebaseDataSource {
     private final FirebaseDatabase realtimeDb;
     private final FirebaseMessaging messaging;
 
+    /**
+     * Constructeur privé du Singleton FirebaseDataSource.
+     */
     private FirebaseDataSource() {
         this.auth = FirebaseAuth.getInstance();
         this.firestore = FirebaseFirestore.getInstance();
@@ -42,6 +45,9 @@ public class FirebaseDataSource {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Retourne l'instance unique (Singleton) de FirebaseDataSource.
+     */
     public static synchronized FirebaseDataSource getInstance() {
         if (instance == null) {
             instance = new FirebaseDataSource();
@@ -51,24 +57,39 @@ public class FirebaseDataSource {
 
     // --- 1. Authentication ---
 
+    /**
+     * Retourne l'instance de FirebaseAuth.
+     */
     public FirebaseAuth getAuth() {
         return auth;
     }
 
+    /**
+     * Retourne l'utilisateur actuellement connecté dans Firebase Auth.
+     */
     public FirebaseUser getCurrentUser() {
         return auth.getCurrentUser();
     }
 
+    /**
+     * Connecte un utilisateur avec son email et mot de passe via Firebase Auth.
+     */
     public void loginUser(String email, String password, OnCompleteListener<AuthResult> listener) {
         if (email == null || password == null) return;
         auth.signInWithEmailAndPassword(email, password).addOnCompleteListener(listener);
     }
 
+    /**
+     * Enregistre un nouvel utilisateur avec son email et mot de passe via Firebase Auth.
+     */
     public void registerUser(String email, String password, OnCompleteListener<AuthResult> listener) {
         if (email == null || password == null) return;
         auth.createUserWithEmailAndPassword(email, password).addOnCompleteListener(listener);
     }
 
+    /**
+     * Déconnecte l'utilisateur actuel de Firebase Auth.
+     */
     public void signOut() {
         try {
             auth.signOut();
@@ -77,12 +98,18 @@ public class FirebaseDataSource {
 
     // --- 2. Firestore ---
 
+    /**
+     * Retourne l'instance de FirebaseFirestore.
+     */
     public FirebaseFirestore getFirestore() {
         return firestore;
     }
 
+    /**
+     * Synchronise le profil utilisateur dans Cloud Firestore.
+     */
     public void syncUserProfileToFirestore(User user) {
-        if (user == null) return;
+        if (user == null || user.getId() <= 0) return;
         Map<String, Object> map = new HashMap<>();
         map.put("id", user.getId());
         map.put("name", user.getName());
@@ -100,19 +127,22 @@ public class FirebaseDataSource {
         map.put("gender", user.getGender());
         map.put("bio", user.getBio());
         map.put("is_admin", user.isAdmin());
+        map.put("is_super_admin", user.isSuperAdmin());
         map.put("is_verified", user.isVerified());
+        map.put("is_fondateur", user.isFondateur());
         map.put("firebaseUid", user.getFirebaseUid());
 
-        if (user.getEmail() != null) {
-            firestore.collection("users").document(String.valueOf(user.getId())).set(map)
-                    .addOnCompleteListener(task -> {
-                        if (!task.isSuccessful() && task.getException() != null) {
-                            Log.e(TAG, "Firestore user sync failed: " + task.getException().getMessage());
-                        }
-                    });
-        }
+        firestore.collection("users").document(String.valueOf(user.getId())).set(map)
+                .addOnCompleteListener(task -> {
+                    if (!task.isSuccessful() && task.getException() != null) {
+                        Log.e(TAG, "Firestore user sync failed: " + task.getException().getMessage());
+                    }
+                });
     }
 
+    /**
+     * Enregistre un badge de récompense utilisateur dans Firestore.
+     */
     public void saveRewardBadgeToFirestore(int userId, int activeBadges, long timestamp) {
         Map<String, Object> map = new HashMap<>();
         map.put("userId", userId);
@@ -123,16 +153,25 @@ public class FirebaseDataSource {
 
     // --- 3. Realtime Database ---
 
+    /**
+     * Retourne l'instance de FirebaseDatabase (Realtime Database).
+     */
     public FirebaseDatabase getRealtimeDb() {
         return realtimeDb;
     }
 
     // --- 4. FCM (Firebase Cloud Messaging) ---
 
+    /**
+     * Retourne l'instance de FirebaseMessaging.
+     */
     public FirebaseMessaging getMessaging() {
         return messaging;
     }
 
+    /**
+     * Synchronise le jeton FCM de l'appareil pour les notifications push.
+     */
     public void syncFcmToken(int userId, String token) {
         if (userId <= 0 || token == null || token.isEmpty()) return;
         try {
@@ -143,6 +182,9 @@ public class FirebaseDataSource {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Abonne l'appareil aux topics de notification Firebase Cloud Messaging.
+     */
     public void subscribeToFcmTopics() {
         try {
             messaging.subscribeToTopic("announcements");

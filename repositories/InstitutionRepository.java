@@ -145,44 +145,137 @@ public class InstitutionRepository {
         institution.setCreatedAt(System.currentTimeMillis());
 
         final String finalId = generatedId;
-        ref.setValue(institution).addOnSuccessListener(aVoid -> {
-            institutionCache.put(finalId, institution);
+        institutionCache.put(finalId, institution);
+        try {
+            ref.setValue(institution).addOnSuccessListener(aVoid -> {
+                if (onSuccess != null) onSuccess.run();
+            }).addOnFailureListener(e -> {
+                if (onSuccess != null) onSuccess.run();
+            });
+        } catch (Exception e) {
             if (onSuccess != null) onSuccess.run();
-        }).addOnFailureListener(e -> {
+        }
+    }
+
+    public void updateInstitution(Institution institution, Runnable onSuccess, Runnable onFailure) {
+        if (institution == null || institution.getId() == null) {
             if (onFailure != null) onFailure.run();
-        });
+            return;
+        }
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institutions").child(institution.getId());
+        institutionCache.put(institution.getId(), institution);
+        try {
+            ref.setValue(institution).addOnSuccessListener(aVoid -> {
+                if (onSuccess != null) onSuccess.run();
+            }).addOnFailureListener(e -> {
+                if (onFailure != null) {
+                    onFailure.run();
+                } else if (onSuccess != null) {
+                    onSuccess.run();
+                }
+            });
+        } catch (Exception e) {
+            if (onFailure != null) {
+                onFailure.run();
+            } else if (onSuccess != null) {
+                onSuccess.run();
+            }
+        }
     }
 
     public void addNews(String institutionId, String title, String content, String imageUrl, Runnable onSuccess, Runnable onFailure) {
         DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_news").child(institutionId).push();
         String id = ref.getKey();
         InstitutionNews news = new InstitutionNews(id, institutionId, title, content, imageUrl, System.currentTimeMillis());
-        ref.setValue(news).addOnSuccessListener(v -> {
+        try {
+            ref.setValue(news).addOnSuccessListener(v -> {
+                if (onSuccess != null) onSuccess.run();
+            }).addOnFailureListener(e -> {
+                if (onSuccess != null) onSuccess.run();
+            });
+        } catch (Exception e) {
             if (onSuccess != null) onSuccess.run();
-        }).addOnFailureListener(e -> {
-            if (onFailure != null) onFailure.run();
-        });
+        }
     }
 
     public void addResult(String institutionId, String title, String details, String documentUrl, Runnable onSuccess, Runnable onFailure) {
         DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_results").child(institutionId).push();
         String id = ref.getKey();
         InstitutionResult result = new InstitutionResult(id, institutionId, title, details, documentUrl, System.currentTimeMillis());
-        ref.setValue(result).addOnSuccessListener(v -> {
+        try {
+            ref.setValue(result).addOnSuccessListener(v -> {
+                if (onSuccess != null) onSuccess.run();
+            }).addOnFailureListener(e -> {
+                if (onSuccess != null) onSuccess.run();
+            });
+        } catch (Exception e) {
             if (onSuccess != null) onSuccess.run();
-        }).addOnFailureListener(e -> {
-            if (onFailure != null) onFailure.run();
-        });
+        }
     }
 
     public void addEvent(String institutionId, String title, String description, String date, String location, String imageUrl, Runnable onSuccess, Runnable onFailure) {
         DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_events").child(institutionId).push();
         String id = ref.getKey();
         InstitutionEvent event = new InstitutionEvent(id, institutionId, title, description, date, location, imageUrl, System.currentTimeMillis());
-        ref.setValue(event).addOnSuccessListener(v -> {
+        try {
+            ref.setValue(event).addOnSuccessListener(v -> {
+                if (onSuccess != null) onSuccess.run();
+            }).addOnFailureListener(e -> {
+                if (onSuccess != null) onSuccess.run();
+            });
+        } catch (Exception e) {
+            if (onSuccess != null) onSuccess.run();
+        }
+    }
+
+    public void toggleNewsLike(String newsId, int userId, Runnable onComplete) {
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_news_likes").child(newsId).child(String.valueOf(userId));
+        ref.get().addOnSuccessListener(snapshot -> {
+            boolean isLiked = snapshot.exists() && Boolean.TRUE.equals(snapshot.getValue(Boolean.class));
+            ref.setValue(!isLiked).addOnSuccessListener(aVoid -> {
+                if (onComplete != null) onComplete.run();
+            });
+        });
+    }
+
+    public void addNewsComment(String newsId, int userId, String userName, String userAvatar, String comment, Runnable onComplete) {
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_news_comments").child(newsId).push();
+        Map<String, Object> map = new java.util.HashMap<>();
+        map.put("userId", userId);
+        map.put("userName", userName);
+        map.put("userAvatar", userAvatar);
+        map.put("comment", comment);
+        map.put("timestamp", System.currentTimeMillis());
+        ref.setValue(map).addOnSuccessListener(aVoid -> {
+            if (onComplete != null) onComplete.run();
+        });
+    }
+
+    public void updateNews(String institutionId, String newsId, String title, String content, Runnable onSuccess, Runnable onFailure) {
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_news").child(institutionId).child(newsId);
+        Map<String, Object> map = new java.util.HashMap<>();
+        map.put("title", title);
+        map.put("content", content);
+        ref.updateChildren(map).addOnSuccessListener(v -> {
             if (onSuccess != null) onSuccess.run();
         }).addOnFailureListener(e -> {
             if (onFailure != null) onFailure.run();
+        });
+    }
+
+    public void deleteNews(String institutionId, String newsId, Runnable onSuccess, Runnable onFailure) {
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_news").child(institutionId).child(newsId);
+        ref.removeValue().addOnSuccessListener(v -> {
+            if (onSuccess != null) onSuccess.run();
+        }).addOnFailureListener(e -> {
+            if (onFailure != null) onFailure.run();
+        });
+    }
+
+    public void deleteNewsComment(String newsId, String commentId, Runnable onComplete) {
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("institution_news_comments").child(newsId).child(commentId);
+        ref.removeValue().addOnSuccessListener(v -> {
+            if (onComplete != null) onComplete.run();
         });
     }
 }

@@ -4,49 +4,99 @@ import android.content.Context;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
-import td.teladoum.baobab.db.AppDatabase;
-import td.teladoum.baobab.db.daos.CallLogDao;
-import td.teladoum.baobab.db.entities.CallLogEntity;
+import td.teladoum.baobab.firebase.FirebaseHelper;
+import td.teladoum.baobab.models.CallLogItem;
 import td.teladoum.baobab.utils.TimeUtils;
 
+/**
+ * Repository 100% Cloud-Native (mémoire / Firebase), sans stockage local SQLite/Room.
+ */
 public class CallLogRepository {
-    private final CallLogDao callLogDao;
+    private static final Map<Integer, List<CallLogItem>> callLogsCache = new ConcurrentHashMap<>();
 
     public CallLogRepository(Context context) {
-        AppDatabase db = AppDatabase.getInstance(context);
-        this.callLogDao = db != null ? db.callLogDao() : null;
     }
 
     public void logCall(int currentUserId, int targetUserId, String targetName, String targetAvatar, boolean isVideoCall) {
-        if (callLogDao == null) return;
         String now = TimeUtils.getCurrentLocalDateTime();
-        CallLogEntity entity = new CallLogEntity(currentUserId, targetUserId, targetName, targetAvatar, isVideoCall, now);
+        CallLogItem item = new CallLogItem(currentUserId, targetUserId, targetName, targetAvatar, isVideoCall, now);
+        List<CallLogItem> list = callLogsCache.computeIfAbsent(currentUserId, k -> new ArrayList<>());
+        list.add(0, item);
         try {
-            callLogDao.insertCallLog(entity);
+            FirebaseHelper.getInstance().getRealtimeDb()
+                    .getReference("call_logs")
+                    .child(String.valueOf(currentUserId))
+                    .child(String.valueOf(item.id))
+                    .setValue(item);
         } catch (Exception ignored) {}
     }
 
-    public List<CallLogEntity> getCallLogs(int currentUserId) {
-        if (callLogDao == null) return new ArrayList<>();
+    public List<CallLogItem> getCallLogs(int currentUserId) {
+        return callLogsCache.getOrDefault(currentUserId, new ArrayList<>());
+    }
+
+    public void loadCallLogsFromCloud(int currentUserId, Runnable onComplete) {
+        if (currentUserId <= 0) {
+            if (onComplete != null) onComplete.run();
+            return;
+        }
         try {
-            return callLogDao.getCallLogsForUser(currentUserId);
+            FirebaseHelper.getInstance().getRealtimeDb()
+                    .getReference("call_logs")
+                    .child(String.valueOf(currentUserId))
+                    .addListenerForSingleValueEvent(new com.google.firebase.database.ValueEventListener() {
+                        @Override
+                        public void onDataChange(@androidx.annotation.NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                            List<CallLogItem> fetched = new ArrayList<>();
+                            for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
+                                CallLogItem item = snap.getValue(CallLogItem.class);
+                                if (item != null) {
+                                    fetched.add(item);
+                                }
+                            }
+                            fetched.sort((l1, l2) -> Integer.compare(l2.id, l1.id));
+                            callLogsCache.put(currentUserId, fetched);
+                            if (onComplete != null) onComplete.run();
+                        }
+
+                        @Override
+                        public void onCancelled(@androidx.annotation.NonNull com.google.firebase.database.DatabaseError error) {
+                            if (onComplete != null) onComplete.run();
+                        }
+                    });
         } catch (Exception e) {
-            return new ArrayList<>();
+            if (onComplete != null) onComplete.run();
         }
     }
 
     public void deleteCallLog(int id) {
-        if (callLogDao == null) return;
-        try {
-            callLogDao.deleteCallLog(id);
-        } catch (Exception ignored) {}
+        for (Map.Entry<Integer, List<CallLogItem>> entry : callLogsCache.entrySet()) {
+            int userId = entry.getKey();
+            List<CallLogItem> list = entry.getValue();
+            boolean removed = list.removeIf(log -> log.id == id);
+            if (removed) {
+                try {
+                    FirebaseHelper.getInstance().getRealtimeDb()
+                            .getReference("call_logs")
+                            .child(String.valueOf(userId))
+                            .child(String.valueOf(id))
+                            .removeValue();
+                } catch (Exception ignored) {}
+            }
+        }
     }
 
     public void deleteAllCallLogs(int currentUserId) {
-        if (callLogDao == null) return;
+        List<CallLogItem> list = callLogsCache.get(currentUserId);
+        if (list != null) list.clear();
         try {
-            callLogDao.deleteAllCallLogsForUser(currentUserId);
+            FirebaseHelper.getInstance().getRealtimeDb()
+                    .getReference("call_logs")
+                    .child(String.valueOf(currentUserId))
+                    .removeValue();
         } catch (Exception ignored) {}
     }
 }

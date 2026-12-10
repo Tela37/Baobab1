@@ -1,20 +1,22 @@
 package td.teladoum.baobab.repositories;
 
 import android.content.Context;
+import android.content.SharedPreferences;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import td.teladoum.baobab.db.AppDatabase;
-import td.teladoum.baobab.db.entities.ConversationEntity;
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.ConversationItem;
 
 
 /**
- * Repository 100% Cloud-Native pour la gestion des conversations.
+ * Repository 100% Cloud-Native pour la gestion des conversations avec mise en cache locale SharedPreferences.
  */
 public class ConversationRepository {
 
@@ -23,6 +25,10 @@ public class ConversationRepository {
     private final UserRepository userRepository;
     private final MessageRepository messageRepository;
     private final Context context;
+
+    private static final String PREF_CONVERSATIONS = "baobab_conversations_pref";
+    private static final String KEY_CONVERSATIONS_JSON = "conversations_json";
+    private static Context contextStatic;
 
     public static class ConversationData {
         public int id;
@@ -34,31 +40,12 @@ public class ConversationRepository {
 
     public ConversationRepository(Context context) {
         this.context = context != null ? context.getApplicationContext() : null;
+        if (this.context != null) {
+            contextStatic = this.context;
+            loadCachedConversations(contextStatic);
+        }
         this.userRepository = new UserRepository(context);
         this.messageRepository = new MessageRepository(context);
-        loadConversationsFromRoom();
-    }
-
-    private void loadConversationsFromRoom() {
-        if (context == null) return;
-        try {
-            AppDatabase db = AppDatabase.getInstance(context);
-            if (db != null) {
-                List<td.teladoum.baobab.db.entities.ConversationEntity> entities = db.conversationDao().getAllConversations();
-                if (entities != null) {
-                    for (td.teladoum.baobab.db.entities.ConversationEntity entity : entities) {
-                        if (!convCache.containsKey(entity.conversationId)) {
-                            ConversationData data = new ConversationData();
-                            data.id = entity.conversationId;
-                            data.user2Id = entity.otherUserId;
-                            data.isPrivate = entity.isPrivate;
-                            data.isPinned = entity.isPinned;
-                            convCache.put(entity.conversationId, data);
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
     }
 
     public ConversationRepository(Object dbHelper, UserRepository userRepository, MessageRepository messageRepository) {
@@ -67,6 +54,64 @@ public class ConversationRepository {
         this.messageRepository = messageRepository != null ? messageRepository : new MessageRepository((Context) null);
     }
 
+    /**
+     * Enregistre les conversations en cache local (SharedPreferences).
+     */
+    public static void saveCachedConversations(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREF_CONVERSATIONS, Context.MODE_PRIVATE);
+            JSONArray array = new JSONArray();
+            for (ConversationData data : convCache.values()) {
+                JSONObject obj = new JSONObject();
+                obj.put("id", data.id);
+                obj.put("user1Id", data.user1Id);
+                obj.put("user2Id", data.user2Id);
+                obj.put("isPrivate", data.isPrivate);
+                obj.put("isPinned", data.isPinned);
+                array.put(obj);
+            }
+            prefs.edit().putString(KEY_CONVERSATIONS_JSON, array.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Charge les conversations depuis le cache local.
+     */
+    public static void loadCachedConversations(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREF_CONVERSATIONS, Context.MODE_PRIVATE);
+            String jsonStr = prefs.getString(KEY_CONVERSATIONS_JSON, "[]");
+            JSONArray array = new JSONArray(jsonStr);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject obj = array.getJSONObject(i);
+                int id = obj.optInt("id");
+                int u1 = obj.optInt("user1Id");
+                int u2 = obj.optInt("user2Id");
+                boolean isPriv = obj.optBoolean("isPrivate");
+                boolean isPin = obj.optBoolean("isPinned");
+
+                if (id != 0 && u1 != 0 && u2 != 0) {
+                    String key = u1 + "_" + u2;
+                    convPairCache.put(key, id);
+                    if (!convCache.containsKey(id)) {
+                        ConversationData data = new ConversationData();
+                        data.id = id;
+                        data.user1Id = u1;
+                        data.user2Id = u2;
+                        data.isPrivate = isPriv;
+                        data.isPinned = isPin;
+                        convCache.put(id, data);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Crée une nouvelle conversation entre deux utilisateurs.
+     */
     public long createConversation(int user1Id, int user2Id) {
         int u1 = Math.min(user1Id, user2Id);
         int u2 = Math.max(user1Id, user2Id);
@@ -84,11 +129,15 @@ public class ConversationRepository {
 
         convPairCache.put(key, convId);
         convCache.put(convId, data);
+        saveCachedConversations(context != null ? context : contextStatic);
 
         FirebaseHelper.getInstance().syncConversationToRealtimeDb(convId, u1, u2);
         return convId;
     }
 
+    /**
+     * Retourne l'ID d'une conversation existante entre deux utilisateurs.
+     */
     public int getConversationId(int user1Id, int user2Id) {
         if (user1Id <= 0 || user2Id <= 0) return -1;
         int u1 = Math.min(user1Id, user2Id);
@@ -105,10 +154,14 @@ public class ConversationRepository {
             data.user1Id = u1;
             data.user2Id = u2;
             convCache.put(convId, data);
+            saveCachedConversations(context != null ? context : contextStatic);
         }
         return convId;
     }
 
+    /**
+     * Vérifie si une conversation existe entre deux utilisateurs.
+     */
     public boolean hasConversation(int user1Id, int user2Id) {
         int convId = getConversationId(user1Id, user2Id);
         if (convId == -1) return false;
@@ -116,18 +169,23 @@ public class ConversationRepository {
         return msgs != null && !msgs.isEmpty();
     }
 
+    /**
+     * Synchronise les conversations depuis le cloud Firebase.
+     */
     public void syncConversationsFromCloud(int currentUserId, Runnable onComplete) {
         if (currentUserId <= 0) {
             if (onComplete != null) onComplete.run();
             return;
         }
 
-        com.google.firebase.database.DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb()
-                .getReference("conversations");
+        com.google.firebase.database.DatabaseReference userConvRef = FirebaseHelper.getInstance().getRealtimeDb()
+                .getReference("user_conversations")
+                .child(String.valueOf(currentUserId));
 
-        ref.addValueEventListener(new com.google.firebase.database.ValueEventListener() {
+        userConvRef.addValueEventListener(new com.google.firebase.database.ValueEventListener() {
             @Override
             public void onDataChange(@androidx.annotation.NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                boolean updated = false;
                 for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
                     try {
                         Integer id = snap.child("id").getValue(Integer.class);
@@ -135,20 +193,22 @@ public class ConversationRepository {
                         Integer u2 = snap.child("user2Id").getValue(Integer.class);
 
                         if (id != null && u1 != null && u2 != null) {
-                            if (u1 == currentUserId || u2 == currentUserId) {
-                                String key = u1 + "_" + u2;
-                                convPairCache.put(key, id);
-                                if (!convCache.containsKey(id)) {
-                                    ConversationData data = new ConversationData();
-                                    data.id = id;
-                                    data.user1Id = u1;
-                                    data.user2Id = u2;
-                                    convCache.put(id, data);
-                                }
-                                messageRepository.loadMessagesFromCloud(id, onComplete);
+                            String key = u1 + "_" + u2;
+                            convPairCache.put(key, id);
+                            if (!convCache.containsKey(id)) {
+                                ConversationData data = new ConversationData();
+                                data.id = id;
+                                data.user1Id = u1;
+                                data.user2Id = u2;
+                                convCache.put(id, data);
+                                updated = true;
                             }
+                            messageRepository.loadMessagesFromCloud(id, onComplete);
                         }
                     } catch (Exception ignored) {}
+                }
+                if (updated) {
+                    saveCachedConversations(context != null ? context : contextStatic);
                 }
                 if (onComplete != null) {
                     onComplete.run();
@@ -179,75 +239,43 @@ public class ConversationRepository {
     }
 
     public static void saveConversationsToRoom(Context context, List<ConversationItem> items) {
-        if (context == null || items == null) return;
-        new Thread(() -> {
-            try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    List<ConversationEntity> entities = new ArrayList<>();
-                    for (ConversationItem item : items) {
-                        ConversationEntity entity = ConversationEntity.fromModel(item);
-                        if (entity != null) entities.add(entity);
-                    }
-                    db.conversationDao().insertConversations(entities);
-                }
-            } catch (Exception ignored) {}
-        }).start();
     }
 
+    /**
+     * Récupère la liste des conversations formatées pour l'affichage (UI).
+     */
     public List<ConversationItem> getConversations(int currentUserId) {
-        List<ConversationItem> result = new ArrayList<>();
-        loadConversationsFromRoom();
+        java.util.Map<Integer, ConversationItem> uniqueMap = new java.util.LinkedHashMap<>();
 
         for (ConversationData data : convCache.values()) {
             int otherUserId = (data.user1Id == currentUserId) ? data.user2Id : (data.user2Id == currentUserId ? data.user1Id : data.user2Id);
             if (otherUserId <= 0) continue;
 
-            result.add(
-                    new ConversationItem(
-                            data.id,
-                            otherUserId,
-                            userRepository.getUserName(otherUserId),
-                            messageRepository.getLastMessage(data.id),
-                            userRepository.getUserProfileImage(otherUserId),
-                            messageRepository.getUnreadCount(data.id, currentUserId),
-                            data.isPrivate,
-                            data.isPinned
-                    )
+            ConversationItem item = new ConversationItem(
+                    data.id,
+                    otherUserId,
+                    userRepository.getUserName(otherUserId),
+                    messageRepository.getLastMessage(data.id),
+                    userRepository.getUserProfileImage(otherUserId),
+                    messageRepository.getUnreadCount(data.id, currentUserId),
+                    data.isPrivate,
+                    data.isPinned,
+                    messageRepository.getLastMessageTimestamp(data.id)
             );
-        }
 
-        try {
-            AppDatabase db = AppDatabase.getInstance(context);
-            if (db != null) {
-                List<ConversationEntity> entities = db.conversationDao().getAllConversations();
-                if (entities != null) {
-                    for (ConversationEntity entity : entities) {
-                        boolean exists = false;
-                        for (ConversationItem item : result) {
-                            if (item.getConversationId() == entity.conversationId) {
-                                exists = true;
-                                break;
-                            }
-                        }
-                        if (!exists) {
-                            result.add(
-                                    new ConversationItem(
-                                            entity.conversationId,
-                                            entity.otherUserId,
-                                            userRepository.getUserName(entity.otherUserId),
-                                            messageRepository.getLastMessage(entity.conversationId),
-                                            userRepository.getUserProfileImage(entity.otherUserId),
-                                            messageRepository.getUnreadCount(entity.conversationId, currentUserId),
-                                            entity.isPrivate,
-                                            entity.isPinned
-                                    )
-                            );
-                        }
-                    }
+            if (!uniqueMap.containsKey(otherUserId)) {
+                uniqueMap.put(otherUserId, item);
+            } else {
+                ConversationItem existing = uniqueMap.get(otherUserId);
+                String tExisting = existing != null ? existing.getLastMessageTime() : null;
+                String tNew = item.getLastMessageTime();
+                if (tNew != null && (tExisting == null || tNew.compareTo(tExisting) > 0)) {
+                    uniqueMap.put(otherUserId, item);
                 }
             }
-        } catch (Exception ignored) {}
+        }
+
+        List<ConversationItem> result = new ArrayList<>(uniqueMap.values());
 
         result.sort((c1, c2) -> {
             if (c1.isPinned() != c2.isPinned()) {
@@ -255,13 +283,17 @@ public class ConversationRepository {
             }
             String t1 = messageRepository.getLastMessageTimestamp(c1.getConversationId());
             String t2 = messageRepository.getLastMessageTimestamp(c2.getConversationId());
+            if (t1 == null) t1 = "";
+            if (t2 == null) t2 = "";
             return t2.compareTo(t1);
         });
 
-        saveConversationsToRoom(context, result);
         return result;
     }
 
+    /**
+     * Calcule le nombre total de messages non lus pour l'utilisateur.
+     */
     public int getTotalUnreadCount(int currentUserId) {
         int total = 0;
         for (ConversationData data : convCache.values()) {
@@ -272,33 +304,55 @@ public class ConversationRepository {
         return total;
     }
 
+    /**
+     * Définit l'état privé (verrouillé/sécurisé) d'une conversation.
+     */
     public boolean setConversationPrivate(int conversationId, boolean isPrivate) {
         ConversationData data = convCache.get(conversationId);
         if (data != null) {
             data.isPrivate = isPrivate;
+            saveCachedConversations(context != null ? context : contextStatic);
             return true;
         }
         return false;
     }
 
+    /**
+     * Épingle ou désépingle une conversation.
+     */
     public boolean setConversationPinned(int conversationId, boolean isPinned) {
         ConversationData data = convCache.get(conversationId);
         if (data != null) {
             data.isPinned = isPinned;
+            saveCachedConversations(context != null ? context : contextStatic);
             return true;
         }
         return false;
     }
 
+    /**
+     * Vérifie si une conversation est privée (sécurisée).
+     */
     public boolean isConversationPrivate(int conversationId) {
         ConversationData data = convCache.get(conversationId);
         return data != null && data.isPrivate;
     }
 
+    /**
+     * Supprime une conversation.
+     */
     public boolean deleteConversation(int conversationId) {
         convCache.remove(conversationId);
+        saveCachedConversations(context != null ? context : contextStatic);
         messageRepository.clearConversationMessages(conversationId);
         return true;
     }
-}
 
+    /**
+     * Efface tous les caches mémoire des conversations.
+     */
+    public static void clearCaches() {
+        convPairCache.clear();
+        convCache.clear();
+    }
+}

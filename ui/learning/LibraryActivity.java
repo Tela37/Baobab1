@@ -9,7 +9,6 @@ import android.widget.Button;
 import android.widget.EditText;
 import android.widget.Spinner;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -26,6 +25,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.floatingactionbutton.FloatingActionButton;
 import com.google.android.material.tabs.TabLayout;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -66,48 +66,36 @@ public class LibraryActivity extends AppCompatActivity {
     private String savedFilePath;
     private TextView tvAttachedFileName;
 
-    private final ActivityResultLauncher<String> filePickerLauncher =
-            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
-                if (uri != null) {
-                    savedFilePath = ImageUtils.saveImageToInternalStorage(this, uri);
-                    if (savedFilePath == null) savedFilePath = uri.toString();
-                    if (tvAttachedFileName != null) {
-                        tvAttachedFileName.setText("📎 Fichier attaché : " + uri.getLastPathSegment());
-                        tvAttachedFileName.setVisibility(View.VISIBLE);
+    private final ActivityResultLauncher<Intent> directGalleryLauncher =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (result.getResultCode() == RESULT_OK && result.getData() != null) {
+                    Uri uri = result.getData().getData();
+                    if (uri != null) {
+                        savedFilePath = ImageUtils.saveImageToInternalStorage(this, uri);
+                        if (savedFilePath == null) savedFilePath = uri.toString();
+                        if (tvAttachedFileName != null) {
+                            tvAttachedFileName.setText(getString(R.string.attached_file_format, uri.getLastPathSegment()));
+                            tvAttachedFileName.setVisibility(View.VISIBLE);
+                        }
+                        Toasty.success(this, getString(R.string.toast_file_attached_success), Toasty.LENGTH_SHORT).show();
                     }
-                    Toasty.success(this, "Fichier/Image attaché avec succès !", Toasty.LENGTH_SHORT).show();
                 }
             });
 
     private final ActivityResultLauncher<String> filePickerLauncherForPdf =
             registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
                 if (uri != null) {
-                    Intent intent = new Intent(LibraryActivity.this, PdfViewerActivity.class);
-                    intent.putExtra("pdf_path", uri.toString());
-                    intent.putExtra("pdf_title", uri.getLastPathSegment());
-                    startActivity(intent);
+                    openPdfWithWhatsAppMethod(uri.toString(), uri.getLastPathSegment());
                 }
             });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_library);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -120,8 +108,10 @@ public class LibraryActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Bibliothèque Numérique 📖");
+            getSupportActionBar().setTitle(R.string.menu_digital_library);
         }
+
+        td.teladoum.baobab.helpers.BottomNavigationHelper.setupBottomNavigation(this, td.teladoum.baobab.helpers.BottomNavigationHelper.TAB_LIBRARY);
 
         viewModel = new ViewModelProvider(this).get(LearningViewModel.class);
         studyHelpRepository = new StudyHelpRepository(this);
@@ -150,6 +140,8 @@ public class LibraryActivity extends AppCompatActivity {
             intent.putExtra("image_path", question.getImagePath());
             intent.putExtra("created_at", question.getCreatedAt());
             intent.putExtra("author_user_id", question.getUserId());
+            intent.putExtra("likes_count", question.getLikesCount());
+            intent.putExtra("liked_by_current_user", question.isLikedByCurrentUser());
             startActivity(intent);
         });
         rvStudyQuestions.setAdapter(studyAdapter);
@@ -163,10 +155,9 @@ public class LibraryActivity extends AppCompatActivity {
         Button btnAddBookAdmin = findViewById(R.id.btnAddBookAdmin);
         int userId = sessionManager.getUserId();
         User currentUser = userRepository.getUserById(userId);
-        if (currentUser != null) {
+        if (currentUser != null && (currentUser.isAdmin() || userRepository.isSuperAdmin(userId))) {
             if (btnAddBookAdmin != null) {
                 btnAddBookAdmin.setVisibility(View.VISIBLE);
-                btnAddBookAdmin.setText("➕ Publier un Cours, Devoir ou PDF");
                 btnAddBookAdmin.setOnClickListener(v -> showAddBookDialog());
             }
         } else {
@@ -179,7 +170,7 @@ public class LibraryActivity extends AppCompatActivity {
             @Override
             public void onBookClick(Livre livre) {
                 if (!livre.isDownloadable()) {
-                    Toasty.info(LibraryActivity.this, "Ce document est protégé (lecture en ligne uniquement, téléchargement désactivé) 🔒", Toasty.LENGTH_LONG).show();
+                    Toasty.info(LibraryActivity.this, getString(R.string.toast_document_protected), Toasty.LENGTH_LONG).show();
                 }
                 Intent intent = new Intent(LibraryActivity.this, PdfViewerActivity.class);
                 intent.putExtra("pdf_path", livre.getUrlPdf());
@@ -194,7 +185,6 @@ public class LibraryActivity extends AppCompatActivity {
                 learningRepo.toggleFavorite(livre.getId());
                 livre.setFavorite(!livre.isFavorite());
                 livreAdapter.notifyDataSetChanged();
-                Toasty.success(LibraryActivity.this, livre.isFavorite() ? "Ajouté aux favoris ⭐" : "Retiré des favoris", Toasty.LENGTH_SHORT).show();
             }
 
             @Override
@@ -204,7 +194,7 @@ public class LibraryActivity extends AppCompatActivity {
                 if (currentUser != null && (currentUser.isAdmin() || userRepository.isSuperAdmin(userId))) {
                     showEditBookDialog(livre);
                 } else {
-                    Toasty.info(LibraryActivity.this, "Seul un administrateur peut modifier les paramètres du document.", Toasty.LENGTH_SHORT).show();
+                    Toasty.info(LibraryActivity.this, getString(R.string.toast_admin_only_edit), Toasty.LENGTH_SHORT).show();
                 }
             }
         });
@@ -250,8 +240,8 @@ public class LibraryActivity extends AppCompatActivity {
 
     private void setupTabs(TabLayout tabLibrary) {
         if (tabLibrary == null) return;
-        tabLibrary.addTab(tabLibrary.newTab().setText("📚 Livres & Cours"));
-        tabLibrary.addTab(tabLibrary.newTab().setText("💬 Entraide & Q&A"));
+        tabLibrary.addTab(tabLibrary.newTab().setText(R.string.tab_books_courses));
+        tabLibrary.addTab(tabLibrary.newTab().setText(R.string.tab_study_qa));
 
         tabLibrary.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
             @Override
@@ -276,8 +266,8 @@ public class LibraryActivity extends AppCompatActivity {
     }
 
     private void setupSpinners() {
-        String[] niveaux = {"TOUT", "Primaire", "Collège", "Lycée", "Université", "Concours / ENA"};
-        String[] matieres = {"TOUT", "Mathématiques", "Français", "Physique-Chimie", "SVT", "Histoire-Géographie", "Anglais", "Arabe", "Philosophie", "Informatique", "Économie"};
+        String[] niveaux = getResources().getStringArray(R.array.library_niveaux);
+        String[] matieres = getResources().getStringArray(R.array.library_matieres);
 
         spinnerNiveau.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, niveaux));
         spinnerMatiere.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, matieres));
@@ -306,26 +296,30 @@ public class LibraryActivity extends AppCompatActivity {
         layout.setPadding(32, 16, 32, 16);
 
         EditText etTitle = new EditText(this);
-        etTitle.setHint("Titre du sujet / de l'exercice...");
+        etTitle.setHint(R.string.hint_question_title);
 
         EditText etContent = new EditText(this);
-        etContent.setHint("Description détaillée de votre question ou problème...");
+        etContent.setHint(R.string.hint_question_content);
         etContent.setMinLines(3);
 
         Spinner spinnerCat = new Spinner(this);
-        String[] categories = new String[]{"Mathématiques", "Français", "Physique", "SVT", "Histoire", "Géographie", "Anglais", "Informatique", "Économie"};
+        String[] categories = getResources().getStringArray(R.array.library_categories);
         ArrayAdapter<String> catAdapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, categories);
         spinnerCat.setAdapter(catAdapter);
 
         Button btnAttach = new Button(this);
-        btnAttach.setText("📎 Joindre une image, vidéo ou PDF");
-        btnAttach.setBackgroundTintList(android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#2E7D32")));
+        btnAttach.setText(R.string.btn_attach_media);
+        btnAttach.setBackgroundTintList(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this, R.color.colorPrimary)));
         btnAttach.setTextColor(android.graphics.Color.WHITE);
-        btnAttach.setOnClickListener(v -> filePickerLauncher.launch("*/*"));
+        btnAttach.setOnClickListener(v -> {
+            Intent intent = new Intent(Intent.ACTION_PICK);
+            intent.setDataAndType(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, "image/*");
+            directGalleryLauncher.launch(intent);
+        });
 
         tvAttachedFileName = new TextView(this);
-        tvAttachedFileName.setText("Aucun fichier attaché");
-        tvAttachedFileName.setTextColor(android.graphics.Color.GRAY);
+        tvAttachedFileName.setText(R.string.no_file_attached);
+        tvAttachedFileName.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.grey));
         tvAttachedFileName.setVisibility(View.GONE);
 
         android.widget.ProgressBar progressBar = new android.widget.ProgressBar(this);
@@ -340,10 +334,10 @@ public class LibraryActivity extends AppCompatActivity {
         layout.addView(progressBar);
 
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("Poser une question / Demander de l'aide 💬")
+                .setTitle(R.string.dialog_title_ask_question)
                 .setView(layout)
-                .setPositiveButton("Publier", null)
-                .setNegativeButton("Annuler", null)
+                .setPositiveButton(R.string.publish, null)
+                .setNegativeButton(R.string.cancel, null)
                 .create();
 
         dialog.show();
@@ -354,7 +348,7 @@ public class LibraryActivity extends AppCompatActivity {
             String category = spinnerCat.getSelectedItem() != null ? spinnerCat.getSelectedItem().toString() : "Mathématiques";
 
             if (title.isEmpty() || content.isEmpty()) {
-                Toasty.warning(this, "Veuillez remplir le titre et la description", Toasty.LENGTH_SHORT).show();
+                Toasty.warning(this, getString(R.string.toast_fill_title_and_description), Toasty.LENGTH_SHORT).show();
                 return;
             }
 
@@ -370,31 +364,29 @@ public class LibraryActivity extends AppCompatActivity {
 
             studyHelpRepository.publishQuestion(userId, name, avatar, title, content, category, savedFilePath, () -> {
                 if (isOnline) {
-                    Toasty.success(LibraryActivity.this, "Sujet publié avec succès ! 🚀", Toasty.LENGTH_SHORT).show();
+                    Toasty.success(LibraryActivity.this, getString(R.string.toast_question_published_success), Toasty.LENGTH_SHORT).show();
                 } else {
-                    Toasty.info(LibraryActivity.this, "Mode hors-ligne : Sujet enregistré en mémoire et sera envoyé dès le retour du réseau 📡", Toasty.LENGTH_LONG).show();
+                    Toasty.info(LibraryActivity.this, getString(R.string.toast_offline_question_saved), Toasty.LENGTH_LONG).show();
                 }
                 dialog.dismiss();
                 studyHelpRepository.syncQuestionsFromCloud(() -> studyAdapter.updateData(studyHelpRepository.getAllQuestions()));
             }, () -> {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setVisibility(View.VISIBLE);
                 if (progressBar != null) progressBar.setVisibility(View.GONE);
-                Toasty.error(LibraryActivity.this, "Erreur lors de la publication. Veuillez réessayer.", Toasty.LENGTH_SHORT).show();
+                Toasty.error(LibraryActivity.this, getString(R.string.toast_publication_error), Toasty.LENGTH_SHORT).show();
             });
         });
     }
 
     @Override
     public boolean onCreateOptionsMenu(android.view.Menu menu) {
-        menu.add(0, 1001, 0, "🤖 Assistant IA Exercice");
-        menu.add(0, 1002, 1, "📖 Ouvrir un PDF...");
-        menu.add(0, 1004, 2, "👨‍🏫 Publier un Cours ou Devoir");
+        menu.add(0, 1001, 0, R.string.menu_ai_exercise_assistant);
+        menu.add(0, 1002, 1, R.string.menu_open_pdf);
 
         int userId = sessionManager.getUserId();
         User currentUser = userRepository.getUserById(userId);
         if (currentUser != null && (currentUser.isAdmin() || userRepository.isSuperAdmin(userId))) {
-            menu.add(0, 1003, 3, "➕ Ajouter un document (Admin)");
-            menu.add(0, 1005, 4, "🏫 Gestion des Niveaux scolaires");
+            menu.add(0, 1003, 2, R.string.menu_add_book_admin);
         }
         return true;
     }
@@ -410,47 +402,11 @@ public class LibraryActivity extends AppCompatActivity {
         } else if (item.getItemId() == 1002) {
             filePickerLauncherForPdf.launch("application/pdf");
             return true;
-        } else if (item.getItemId() == 1003 || item.getItemId() == 1004) {
+        } else if (item.getItemId() == 1003) {
             showAddBookDialog();
-            return true;
-        } else if (item.getItemId() == 1005) {
-            showLevelManagementDialog();
             return true;
         }
         return super.onOptionsItemSelected(item);
-    }
-
-    private void showLevelManagementDialog() {
-        String[] levelsInfo = {
-            "🏫 Primaire (CP à CM2)",
-            "🏫 Collège (6ème, 5ème, 4ème, 3ème - Préparation BEPC)",
-            "🏫 Lycée (Seconde, Première, Terminale - Préparation BAC)",
-            "🏫 Enseignement Supérieur & Université (Licence, Master)",
-            "🎓 Concours nationaux & ENA (École Nationale d'Administration)"
-        };
-
-        new AlertDialog.Builder(this)
-                .setTitle("Gestion des Niveaux Scolaires (Tchad) 🏫")
-                .setItems(levelsInfo, (dialog, which) -> {
-                    Toasty.info(this, "Niveau sélectionné : " + levelsInfo[which], Toasty.LENGTH_SHORT).show();
-                })
-                .setPositiveButton("Ajouter un niveau / classe", (dialog, which) -> {
-                    EditText etNewLevel = new EditText(this);
-                    etNewLevel.setHint("Nom de la classe (ex: 4ème A, Terminale C)...");
-                    new AlertDialog.Builder(this)
-                            .setTitle("Ajouter une classe")
-                            .setView(etNewLevel)
-                            .setPositiveButton("Enregistrer", (d, w) -> {
-                                String className = etNewLevel.getText().toString().trim();
-                                if (!className.isEmpty()) {
-                                    Toasty.success(this, "Classe " + className + " ajoutée avec succès ! 📚", Toasty.LENGTH_SHORT).show();
-                                }
-                            })
-                            .setNegativeButton("Annuler", null)
-                            .show();
-                })
-                .setNegativeButton("Fermer", null)
-                .show();
     }
 
     private void showAddBookDialog() {
@@ -459,31 +415,31 @@ public class LibraryActivity extends AppCompatActivity {
         layout.setPadding(32, 16, 32, 16);
 
         EditText etTitle = new EditText(this);
-        etTitle.setHint("Titre du livre / cours / annale...");
+        etTitle.setHint(R.string.hint_book_title);
 
         EditText etAuthor = new EditText(this);
-        etAuthor.setHint("Auteur / Éditeur (ex: Prof. Kouloum)...");
+        etAuthor.setHint(R.string.hint_book_author);
 
         Spinner spinnerNiveauBook = new Spinner(this);
-        String[] niveaux = {"Primaire", "Collège", "Lycée", "Université", "Formation professionnelle", "Concours"};
+        String[] niveaux = getResources().getStringArray(R.array.library_book_niveaux);
         spinnerNiveauBook.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, niveaux));
 
         Spinner spinnerMatiereBook = new Spinner(this);
-        String[] matieres = {"Mathématiques", "Français", "Physique", "SVT", "Histoire", "Géographie", "Anglais", "Informatique", "Économie"};
+        String[] matieres = getResources().getStringArray(R.array.library_categories);
         spinnerMatiereBook.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, matieres));
 
         Spinner spinnerTypeBook = new Spinner(this);
-        String[] types = {"LIVRE", "COURS", "ANNALE", "CORRIGE"};
+        String[] types = getResources().getStringArray(R.array.library_book_types);
         spinnerTypeBook.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_spinner_dropdown_item, types));
 
         EditText etUrlPdf = new EditText(this);
-        etUrlPdf.setHint("Lien PDF / URL de la ressource (https://...)");
+        etUrlPdf.setHint(R.string.hint_pdf_url);
 
         EditText etCouverture = new EditText(this);
-        etCouverture.setHint("Lien image de couverture (optionnel)");
+        etCouverture.setHint(R.string.hint_cover_url);
 
         android.widget.CheckBox cbDownloadable = new android.widget.CheckBox(this);
-        cbDownloadable.setText("Document téléchargeable par les utilisateurs");
+        cbDownloadable.setText(R.string.label_document_downloadable);
         cbDownloadable.setChecked(true);
 
         layout.addView(etTitle);
@@ -496,9 +452,9 @@ public class LibraryActivity extends AppCompatActivity {
         layout.addView(cbDownloadable);
 
         new AlertDialog.Builder(this)
-                .setTitle("Ajouter un livre / lien (Admin) 📚")
+                .setTitle(R.string.dialog_title_add_book)
                 .setView(layout)
-                .setPositiveButton("Ajouter", (dialog, which) -> {
+                .setPositiveButton(R.string.add, (dialog, which) -> {
                     String title = etTitle.getText().toString().trim();
                     String author = etAuthor.getText().toString().trim();
                     String niveau = spinnerNiveauBook.getSelectedItem() != null ? spinnerNiveauBook.getSelectedItem().toString() : "Lycée";
@@ -509,7 +465,7 @@ public class LibraryActivity extends AppCompatActivity {
                     boolean isDownloadable = cbDownloadable.isChecked();
 
                     if (title.isEmpty() || urlPdf.isEmpty()) {
-                        Toasty.warning(this, "Veuillez remplir au moins le titre et le lien PDF", Toasty.LENGTH_SHORT).show();
+                        Toasty.warning(this, getString(R.string.toast_fill_title_and_pdf_url), Toasty.LENGTH_SHORT).show();
                         return;
                     }
 
@@ -522,11 +478,11 @@ public class LibraryActivity extends AppCompatActivity {
                     newLivre.setDownloadable(isDownloadable);
                     LearningRepository learningRepo = new LearningRepository(this);
                     learningRepo.addLivre(newLivre, () -> {
-                        Toasty.success(LibraryActivity.this, "Livre / lien ajouté avec succès ! 🚀", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(LibraryActivity.this, getString(R.string.toast_book_added_success), Toasty.LENGTH_SHORT).show();
                         viewModel.loadLivres("TOUT", "TOUT");
                     });
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -536,15 +492,15 @@ public class LibraryActivity extends AppCompatActivity {
         layout.setPadding(32, 16, 32, 16);
 
         EditText etTitle = new EditText(this);
-        etTitle.setHint("Titre du livre / cours / annale...");
+        etTitle.setHint(R.string.hint_book_title);
         etTitle.setText(livre.getTitre());
 
         EditText etAuthor = new EditText(this);
-        etAuthor.setHint("Auteur / Éditeur...");
+        etAuthor.setHint(R.string.hint_book_author);
         etAuthor.setText(livre.getAuteur());
 
         android.widget.CheckBox cbDownloadable = new android.widget.CheckBox(this);
-        cbDownloadable.setText("Document téléchargeable par les utilisateurs");
+        cbDownloadable.setText(R.string.label_document_downloadable);
         cbDownloadable.setChecked(livre.isDownloadable());
 
         layout.addView(etTitle);
@@ -552,15 +508,15 @@ public class LibraryActivity extends AppCompatActivity {
         layout.addView(cbDownloadable);
 
         new AlertDialog.Builder(this)
-                .setTitle("Modifier le document (Admin) ⚙️")
+                .setTitle(R.string.dialog_title_edit_document)
                 .setView(layout)
-                .setPositiveButton("Enregistrer", (dialog, which) -> {
+                .setPositiveButton(R.string.btn_save, (dialog, which) -> {
                     String title = etTitle.getText().toString().trim();
                     String author = etAuthor.getText().toString().trim();
                     boolean isDownloadable = cbDownloadable.isChecked();
 
                     if (title.isEmpty()) {
-                        Toasty.warning(this, "Le titre ne peut pas être vide", Toasty.LENGTH_SHORT).show();
+                        Toasty.warning(this, getString(R.string.toast_title_cannot_be_empty), Toasty.LENGTH_SHORT).show();
                         return;
                     }
 
@@ -572,11 +528,11 @@ public class LibraryActivity extends AppCompatActivity {
 
                     LearningRepository learningRepo = new LearningRepository(this);
                     learningRepo.addLivre(livre, () -> {
-                        Toasty.success(LibraryActivity.this, "Document mis à jour ! (Téléchargeable : " + (isDownloadable ? "Oui 📥" : "Non 🔒") + ")", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(LibraryActivity.this, getString(R.string.toast_document_updated_format, isDownloadable ? getString(R.string.yes) : getString(R.string.no)), Toasty.LENGTH_SHORT).show();
                         viewModel.loadLivres("TOUT", "TOUT");
                     });
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
@@ -597,6 +553,38 @@ public class LibraryActivity extends AppCompatActivity {
             }
         }
         studyAdapter.updateData(filtered);
+    }
+
+    private void openPdfWithWhatsAppMethod(String path, String title) {
+        if (path == null || path.trim().isEmpty()) {
+            Toasty.warning(this, getString(R.string.toast_invalid_pdf_document), Toasty.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Uri uri;
+            if (path.startsWith("content://") || path.startsWith("file://") || path.startsWith("http://") || path.startsWith("https://")) {
+                uri = Uri.parse(path);
+            } else {
+                File file = new File(path);
+                if (file.exists()) {
+                    uri = Uri.fromFile(file);
+                } else {
+                    uri = Uri.parse(path);
+                }
+            }
+
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/pdf");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            intent.setClipData(android.content.ClipData.newRawUri("PDF", uri));
+            try {
+                grantUriPermission(getPackageName(), uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            } catch (Exception ignored) {}
+
+            startActivity(Intent.createChooser(intent, getString(R.string.chooser_open_pdf_with)));
+        } catch (Exception e) {
+            Toasty.error(this, getString(R.string.toast_no_external_pdf_app), Toasty.LENGTH_SHORT).show();
+        }
     }
 
     @Override

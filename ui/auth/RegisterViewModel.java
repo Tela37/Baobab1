@@ -9,6 +9,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.google.firebase.auth.AuthResult;
 
+import td.teladoum.baobab.R;
 import td.teladoum.baobab.repositories.AuthRepository;
 
 /**
@@ -40,7 +41,7 @@ public class RegisterViewModel extends AndroidViewModel {
 
     public void register(String email, String password) {
         if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
-            errorMessageLiveData.setValue("Saisissez un e-mail et un mot de passe valide");
+            errorMessageLiveData.setValue(getApplication().getString(R.string.login_vm_fill_fields));
             return;
         }
 
@@ -50,7 +51,7 @@ public class RegisterViewModel extends AndroidViewModel {
             if (task.isSuccessful() && task.getResult() != null) {
                 registerSuccessLiveData.setValue(task.getResult());
             } else {
-                String msg = task.getException() != null ? task.getException().getMessage() : "Échec de l'inscription";
+                String msg = task.getException() != null ? task.getException().getMessage() : getApplication().getString(R.string.register_vm_failure);
                 errorMessageLiveData.setValue(msg);
             }
         });

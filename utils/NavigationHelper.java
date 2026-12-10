@@ -3,8 +3,8 @@ package td.teladoum.baobab.utils;
 import android.content.Context;
 import android.content.Intent;
 
-import td.teladoum.baobab.activities.PagePersonnelleActivity;
-import td.teladoum.baobab.activities.User2PageActivity;
+import td.teladoum.baobab.activities.PersonnellePageActivity;
+import td.teladoum.baobab.activities.UserPageActivity;
 
 /**
  * Utilitaire de navigation pour rediriger l'utilisateur vers :
@@ -19,10 +19,10 @@ public class NavigationHelper {
         int currentUserId = sessionManager.getUserId();
 
         if (targetUserId == currentUserId && targetUserId != -1) {
-            Intent intent = new Intent(context, PagePersonnelleActivity.class);
+            Intent intent = new Intent(context, PersonnellePageActivity.class);
             context.startActivity(intent);
         } else {
-            Intent intent = new Intent(context, User2PageActivity.class);
+            Intent intent = new Intent(context, UserPageActivity.class);
             intent.putExtra("user_id", targetUserId);
             context.startActivity(intent);
         }

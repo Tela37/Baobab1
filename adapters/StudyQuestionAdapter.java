@@ -1,5 +1,7 @@
 package td.teladoum.baobab.adapters;
 
+import android.graphics.Color;
+import android.net.Uri;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
@@ -50,9 +52,9 @@ public class StudyQuestionAdapter extends RecyclerView.Adapter<StudyQuestionAdap
     public void onBindViewHolder(@NonNull ViewHolder holder, int position) {
         StudyQuestion q = questionList.get(position);
 
-        holder.tvAuthorName.setText(q.getAuthorName() != null ? q.getAuthorName() : "Élève");
-        holder.tvQuestionTime.setText(formatTime(q.getCreatedAt()));
-        holder.tvQuestionCategory.setText(q.getCategory() != null ? q.getCategory() : "Général");
+        holder.tvAuthorName.setText(q.getAuthorName() != null ? q.getAuthorName() : holder.itemView.getContext().getString(R.string.adapter_study_default_student));
+        holder.tvQuestionTime.setText(formatTime(q.getCreatedAt(), holder.itemView.getContext()));
+        holder.tvQuestionCategory.setText(q.getCategory() != null ? q.getCategory() : holder.itemView.getContext().getString(R.string.adapter_book_default_level));
         holder.tvQuestionTitle.setText(q.getTitle());
         holder.tvQuestionContent.setText(q.getContent());
 
@@ -80,11 +82,38 @@ public class StudyQuestionAdapter extends RecyclerView.Adapter<StudyQuestionAdap
                 if (holder.layoutQuestionVideo != null) holder.layoutQuestionVideo.setVisibility(View.GONE);
                 if (holder.layoutQuestionPdf != null) {
                     holder.layoutQuestionPdf.setVisibility(View.VISIBLE);
-                    if (holder.tvPdfFileName != null) holder.tvPdfFileName.setText(q.getImagePath());
+                    if (holder.tvPdfFileName != null) {
+                        String path = q.getImagePath();
+                        String displayName = holder.itemView.getContext().getString(R.string.adapter_study_pdf_attached);
+                        if (path != null) {
+                            try {
+                                Uri uri = Uri.parse(path);
+                                String lastSegment = uri.getLastPathSegment();
+                                if (lastSegment != null && !lastSegment.isEmpty()) {
+                                    displayName = Uri.decode(lastSegment);
+                                    int underscoreIdx = displayName.indexOf('_');
+                                    if (underscoreIdx != -1 && underscoreIdx < 15) {
+                                        boolean allDigits = true;
+                                        for (int i = 0; i < underscoreIdx; i++) {
+                                            if (!Character.isDigit(displayName.charAt(i))) {
+                                                allDigits = false;
+                                                break;
+                                            }
+                                        }
+                                        if (allDigits) {
+                                            displayName = displayName.substring(underscoreIdx + 1);
+                                        }
+                                    }
+                                }
+                            } catch (Exception ignored) {}
+                        }
+                        holder.tvPdfFileName.setText(displayName);
+                    }
                     View.OnClickListener pdfClick = v -> {
                         android.content.Intent intent = new android.content.Intent(v.getContext(), td.teladoum.baobab.ui.learning.PdfViewerActivity.class);
                         intent.putExtra("pdf_path", q.getImagePath());
                         intent.putExtra("pdf_title", q.getTitle());
+                        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         v.getContext().startActivity(intent);
                     };
                     holder.layoutQuestionPdf.setOnClickListener(pdfClick);
@@ -104,7 +133,45 @@ public class StudyQuestionAdapter extends RecyclerView.Adapter<StudyQuestionAdap
 
         ImageUtils.loadProfileImage(holder.itemView.getContext(), q.getAuthorProfileImage(), holder.imgAuthorAvatar);
 
-        holder.tvRepliesCount.setText("💬 " + q.getRepliesCount() + " réponses d'aide");
+        holder.tvRepliesCount.setText(holder.itemView.getContext().getString(R.string.adapter_study_replies_count_format, q.getRepliesCount()));
+        holder.btnLikeQuestion.setText(holder.itemView.getContext().getString(R.string.adapter_study_likes_count_format, q.getLikesCount()));
+        holder.btnLikeQuestion.setTextColor(q.isLikedByCurrentUser() ? Color.GRAY : androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.grey_777777));
+
+        holder.btnLikeQuestion.setOnClickListener(v -> {
+            td.teladoum.baobab.repositories.StudyHelpRepository repo = new td.teladoum.baobab.repositories.StudyHelpRepository(v.getContext());
+            td.teladoum.baobab.utils.SessionManager sm = new td.teladoum.baobab.utils.SessionManager(v.getContext());
+            boolean liked = repo.toggleLikeQuestion(q.getId(), sm.getUserId(), () -> {});
+            holder.btnLikeQuestion.setText(holder.itemView.getContext().getString(R.string.adapter_study_likes_count_format, q.getLikesCount()));
+            holder.btnLikeQuestion.setTextColor(liked ? Color.RED :
+                    androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.grey_777777));
+        });
+
+        holder.btnShareQuestion.setOnClickListener(v -> {
+            android.content.Intent shareIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+            shareIntent.setType("text/plain");
+            shareIntent.putExtra(android.content.Intent.EXTRA_SUBJECT, q.getTitle());
+            shareIntent.putExtra(android.content.Intent.EXTRA_TEXT, q.getTitle() + "\n\n" + q.getContent() + (q.getImagePath() != null ? "\n\n" + v.getContext().getString(R.string.adapter_study_attachment_prefix, q.getImagePath()) : ""));
+            v.getContext().startActivity(android.content.Intent.createChooser(shareIntent, v.getContext().getString(R.string.adapter_study_share_subject)));
+        });
+
+        holder.btnReportQuestion.setOnClickListener(v -> {
+            new androidx.appcompat.app.AlertDialog.Builder(v.getContext())
+                    .setTitle(v.getContext().getString(R.string.adapter_study_dialog_report_title))
+                    .setMessage(v.getContext().getString(R.string.adapter_study_dialog_report_msg))
+                    .setPositiveButton(v.getContext().getString(R.string.adapter_btn_report), (dialog, which) -> {
+                        td.teladoum.baobab.repositories.StudyHelpRepository repo = new td.teladoum.baobab.repositories.StudyHelpRepository(v.getContext());
+                        repo.reportQuestion(q.getId(), () -> {
+                            int currentPos = holder.getAdapterPosition();
+                            if (currentPos != RecyclerView.NO_POSITION && currentPos < questionList.size()) {
+                                questionList.remove(currentPos);
+                                notifyItemRemoved(currentPos);
+                            }
+                            es.dmoral.toasty.Toasty.success(v.getContext(), v.getContext().getString(R.string.adapter_study_toast_reported), es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
+                        });
+                    })
+                    .setNegativeButton(v.getContext().getString(R.string.cancel), null)
+                    .show();
+        });
 
         holder.itemView.setOnClickListener(v -> {
             if (listener != null) {
@@ -131,16 +198,16 @@ public class StudyQuestionAdapter extends RecyclerView.Adapter<StudyQuestionAdap
         return lower.endsWith(".pdf") || lower.contains("pdf");
     }
 
-    private String formatTime(String dateTime) {
+    private String formatTime(String dateTime, android.content.Context context) {
         try {
-            if (dateTime == null || dateTime.trim().isEmpty()) return "À l'instant";
+            if (dateTime == null || dateTime.trim().isEmpty()) return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
             SimpleDateFormat inputFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
             Date date = inputFormat.parse(dateTime);
-            if (date == null) return "À l'instant";
+            if (date == null) return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
             SimpleDateFormat outputFormat = new SimpleDateFormat("dd/MM à HH:mm", Locale.getDefault());
             return outputFormat.format(date);
         } catch (Exception e) {
-            return "À l'instant";
+            return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
         }
     }
 
@@ -148,6 +215,7 @@ public class StudyQuestionAdapter extends RecyclerView.Adapter<StudyQuestionAdap
         ImageView imgAuthorAvatar, imgQuestionImage, imgQuestionVideoThumbnail, ibPlayQuestionVideo;
         View layoutQuestionVideo, layoutQuestionPdf;
         TextView tvAuthorName, tvQuestionTime, tvQuestionCategory, tvQuestionTitle, tvQuestionContent, tvRepliesCount, tvPdfFileName;
+        TextView btnLikeQuestion, btnShareQuestion, btnReportQuestion;
         android.widget.Button btnOpenPdfPreview;
 
         public ViewHolder(@NonNull View itemView) {
@@ -166,6 +234,9 @@ public class StudyQuestionAdapter extends RecyclerView.Adapter<StudyQuestionAdap
             tvQuestionTitle = itemView.findViewById(R.id.tvQuestionTitle);
             tvQuestionContent = itemView.findViewById(R.id.tvQuestionContent);
             tvRepliesCount = itemView.findViewById(R.id.tvRepliesCount);
+            btnLikeQuestion = itemView.findViewById(R.id.btnLikeQuestion);
+            btnShareQuestion = itemView.findViewById(R.id.btnShareQuestion);
+            btnReportQuestion = itemView.findViewById(R.id.btnReportQuestion);
         }
     }
 }

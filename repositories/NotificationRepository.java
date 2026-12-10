@@ -75,10 +75,25 @@ public class NotificationRepository {
             com.google.firebase.database.ValueEventListener listener = new com.google.firebase.database.ValueEventListener() {
                 @Override
                 public void onDataChange(@NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                    List<AppNotification> existingList = notificationsCache.get(recipientId);
+                    Map<Integer, Boolean> readStatusMap = new java.util.HashMap<>();
+                    if (existingList != null) {
+                        synchronized (existingList) {
+                            for (AppNotification n : existingList) {
+                                if (n.isRead()) {
+                                    readStatusMap.put(n.getId(), true);
+                                }
+                            }
+                        }
+                    }
+
                     List<AppNotification> fetched = Collections.synchronizedList(new ArrayList<>());
                     for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
                         AppNotification notif = snap.getValue(AppNotification.class);
                         if (notif != null) {
+                            if (Boolean.TRUE.equals(readStatusMap.get(notif.getId()))) {
+                                notif.setRead(true);
+                            }
                             enrichNotificationSender(notif);
                             fetched.add(notif);
                         }
@@ -127,7 +142,10 @@ public class NotificationRepository {
         if (list != null) {
             synchronized (list) {
                 for (AppNotification notif : list) {
-                    notif.setRead(true);
+                    if (!notif.isRead()) {
+                        notif.setRead(true);
+                        FirebaseHelper.getInstance().syncNotificationToRealtimeDb(notif);
+                    }
                 }
             }
         }
@@ -155,6 +173,11 @@ public class NotificationRepository {
 
     public void clearNotificationsForUser(int userId) {
         notificationsCache.remove(userId);
+    }
+
+    public static void clearCaches() {
+        notificationsCache.clear();
+        notifListenersMap.clear();
     }
 }
 

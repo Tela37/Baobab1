@@ -4,10 +4,10 @@ import android.content.Context;
 
 import com.google.android.gms.tasks.OnCompleteListener;
 import com.google.firebase.auth.AuthResult;
-import com.google.firebase.auth.FirebaseAuth;
 import com.google.firebase.auth.FirebaseUser;
 
 import td.teladoum.baobab.firebase.FirebaseHelper;
+import td.teladoum.baobab.helpers.PresenceManager;
 
 /**
  * Repository dédié à l'authentification des utilisateurs (Firebase Auth & Session Management).
@@ -22,24 +22,44 @@ public class AuthRepository {
         this.firebaseHelper = FirebaseHelper.getInstance();
     }
 
+    /**
+     * Retourne l'utilisateur Firebase actuellement authentifié.
+     */
     public FirebaseUser getCurrentUser() {
         return firebaseHelper.getAuth().getCurrentUser();
     }
 
+    /**
+     * Vérifie si un utilisateur est actuellement connecté.
+     */
     public boolean isUserLoggedIn() {
         return getCurrentUser() != null;
     }
 
+    /**
+     * Authentifie l'utilisateur avec son email et son mot de passe via Firebase Auth.
+     */
     public void login(String email, String password, OnCompleteListener<AuthResult> listener) {
         if (email == null || password == null) return;
-        firebaseHelper.loginUser(email.trim(), password, listener);
+        String identifier = email.trim();
+        if (!identifier.contains("@")) {
+            String cleanDigits = identifier.replaceAll("[^0-9]", "");
+            identifier = "phone_" + cleanDigits + "@baobabtd.app";
+        }
+        firebaseHelper.loginUser(identifier, password, listener);
     }
 
+    /**
+     * Crée un nouveau compte utilisateur avec email et mot de passe via Firebase Auth.
+     */
     public void register(String email, String password, OnCompleteListener<AuthResult> listener) {
         if (email == null || password == null) return;
         firebaseHelper.registerUser(email.trim(), password, listener);
     }
 
+    /**
+     * Envoie un e-mail de vérification à l'utilisateur Firebase actuel.
+     */
     public void sendEmailVerification(OnCompleteListener<Void> listener) {
         FirebaseUser user = getCurrentUser();
         if (user != null) {
@@ -47,6 +67,9 @@ public class AuthRepository {
         }
     }
 
+    /**
+     * Recharge les données de l'utilisateur Firebase depuis le serveur.
+     */
     public void reloadUser(OnCompleteListener<Void> listener) {
         FirebaseUser user = getCurrentUser();
         if (user != null) {
@@ -54,14 +77,67 @@ public class AuthRepository {
         }
     }
 
+    /**
+     * Envoie un e-mail de réinitialisation de mot de passe à l'adresse spécifiée.
+     */
     public void sendPasswordResetEmail(String email, OnCompleteListener<Void> listener) {
         if (email == null || email.trim().isEmpty()) return;
         firebaseHelper.getAuth().sendPasswordResetEmail(email.trim()).addOnCompleteListener(listener);
     }
 
+    /**
+     * Déconnecte l'utilisateur actuel de Firebase Auth.
+     */
     public void signOut() {
         try {
             firebaseHelper.getAuth().signOut();
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Nettoie les sessions locales et distantes (tokens FCM, etc.) lors de la déconnexion.
+     */
+    public static void performLogoutCleanup(Context context, int userId) {
+        if (context == null) return;
+        if (userId != -1) {
+            try {
+                PresenceManager.updatePresence(context, false);
+            } catch (Exception ignored) {}
+            try {
+                new NotificationRepository(context).clearNotificationsForUser(userId);
+            } catch (Exception ignored) {}
+            try {
+                FirebaseHelper.getInstance().clearFcmToken(userId);
+            } catch (Exception ignored) {}
+        }
+
+
+
+        try { ConversationRepository.clearCaches(); } catch (Exception ignored) {}
+        try { MessageRepository.clearCaches(); } catch (Exception ignored) {}
+        try { CommentRepository.clearCaches(); } catch (Exception ignored) {}
+        try { FriendRepository.clearCaches(); } catch (Exception ignored) {}
+        try { GroupRepository.clearCaches(); } catch (Exception ignored) {}
+        try { MarketplaceRepository.clearCaches(); } catch (Exception ignored) {}
+        try { NotificationRepository.clearCaches(); } catch (Exception ignored) {}
+        try { PostRepository.clearCaches(); } catch (Exception ignored) {}
+        try { StudyHelpRepository.clearCaches(); } catch (Exception ignored) {}
+        try { UserRepository.clearCaches(); } catch (Exception ignored) {}
+
+        try {
+            com.google.firebase.messaging.FirebaseMessaging.getInstance().deleteToken();
+        } catch (Exception ignored) {}
+        try {
+            FirebaseHelper.getInstance().getAuth().signOut();
+        } catch (Exception ignored) {}
+        try {
+            com.facebook.login.LoginManager.getInstance().logOut();
+        } catch (Exception ignored) {}
+        try {
+            com.google.android.gms.auth.api.signin.GoogleSignInOptions gso =
+                    new com.google.android.gms.auth.api.signin.GoogleSignInOptions.Builder(
+                            com.google.android.gms.auth.api.signin.GoogleSignInOptions.DEFAULT_SIGN_IN).build();
+            com.google.android.gms.auth.api.signin.GoogleSignIn.getClient(context, gso).signOut();
         } catch (Exception ignored) {}
     }
 }

@@ -41,6 +41,7 @@ public class BaobabFirebaseMessagingService extends FirebaseMessagingService {
         String body = "";
         int conversationId = -1;
         String senderName = "Correspondant";
+        String type = "chat";
 
         if (remoteMessage.getNotification() != null) {
             if (remoteMessage.getNotification().getTitle() != null) {
@@ -59,6 +60,9 @@ public class BaobabFirebaseMessagingService extends FirebaseMessagingService {
             if (data.containsKey("body") && data.get("body") != null) {
                 body = data.get("body");
             }
+            if (data.containsKey("type") && data.get("type") != null) {
+                type = data.get("type");
+            }
             if (data.containsKey("conversation_id")) {
                 String convIdStr = data.get("conversation_id");
                 if (convIdStr != null) {
@@ -73,7 +77,13 @@ public class BaobabFirebaseMessagingService extends FirebaseMessagingService {
         }
 
         if (body != null && !body.trim().isEmpty()) {
-            NotificationHelper.showNotification(this, title, body, conversationId, senderName);
+            if ("friend_request".equalsIgnoreCase(type)) {
+                NotificationHelper.showFriendRequestNotification(this, title, body);
+            } else if ("notification".equalsIgnoreCase(type)) {
+                NotificationHelper.showGeneralNotification(this, title, body);
+            } else {
+                NotificationHelper.showChatNotification(this, title, body, conversationId, senderName);
+            }
         }
     }
 }

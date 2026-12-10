@@ -14,6 +14,9 @@ public class StudyQuestion {
     private String imagePath;
     private String createdAt;
     private int repliesCount;
+    private int likesCount;
+    private boolean likedByCurrentUser;
+    private boolean reported;
 
     public StudyQuestion() {}
 
@@ -58,4 +61,13 @@ public class StudyQuestion {
 
     public int getRepliesCount() { return repliesCount; }
     public void setRepliesCount(int repliesCount) { this.repliesCount = repliesCount; }
+
+    public int getLikesCount() { return likesCount; }
+    public void setLikesCount(int likesCount) { this.likesCount = likesCount; }
+
+    public boolean isLikedByCurrentUser() { return likedByCurrentUser; }
+    public void setLikedByCurrentUser(boolean likedByCurrentUser) { this.likedByCurrentUser = likedByCurrentUser; }
+
+    public boolean isReported() { return reported; }
+    public void setReported(boolean reported) { this.reported = reported; }
 }

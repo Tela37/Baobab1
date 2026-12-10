@@ -39,6 +39,8 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
 
     private int questionId;
     private int authorUserId = -1;
+    private int likesCount = 0;
+    private boolean likedByCurrentUser = false;
     private String authorName, authorAvatar, title, content, category, imagePath, createdAt;
 
     private StudyHelpRepository repository;
@@ -59,7 +61,7 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
                     savedReplyFilePath = ImageUtils.saveImageToInternalStorage(this, uri);
                     if (savedReplyFilePath == null) savedReplyFilePath = uri.toString();
                     if (layoutReplyMediaPreview != null) layoutReplyMediaPreview.setVisibility(View.VISIBLE);
-                    if (tvReplyMediaName != null) tvReplyMediaName.setText("Média attaché : " + uri.getLastPathSegment());
+                    if (tvReplyMediaName != null) tvReplyMediaName.setText(getString(R.string.attached_media_format, uri.getLastPathSegment()));
                     if (imgReplyMediaPreview != null) {
                         boolean isVideo = savedReplyFilePath.toLowerCase().endsWith(".mp4") || savedReplyFilePath.toLowerCase().contains("youtube") || savedReplyFilePath.toLowerCase().endsWith(".mov");
                         if (isVideo) {
@@ -68,31 +70,17 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
                             ImageUtils.loadStoryImage(this, savedReplyFilePath, imgReplyMediaPreview);
                         }
                     }
-                    Toasty.success(this, "Média attaché avec succès !", Toasty.LENGTH_SHORT).show();
+                    Toasty.success(this, getString(R.string.toast_media_attached_success), Toasty.LENGTH_SHORT).show();
                 }
             });
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_study_question_detail);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                androidx.core.graphics.Insets imeInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.ime());
-                int bottomInset = Math.max(navBarInsets.bottom, imeInsets.bottom);
-                v.setPadding(0, statusBarInsets.top, 0, bottomInset);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -105,11 +93,13 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Détails du Sujet 💬");
+            getSupportActionBar().setTitle(R.string.title_study_question_detail);
         }
 
         questionId = getIntent().getIntExtra("question_id", -1);
         authorUserId = getIntent().getIntExtra("author_user_id", -1);
+        likesCount = getIntent().getIntExtra("likes_count", 0);
+        likedByCurrentUser = getIntent().getBooleanExtra("liked_by_current_user", false);
         authorName = getIntent().getStringExtra("author_name");
         authorAvatar = getIntent().getStringExtra("author_avatar");
         title = getIntent().getStringExtra("title");
@@ -130,11 +120,53 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
         TextView tvContent = findViewById(R.id.tvDetailContent);
         ImageView imgImage = findViewById(R.id.imgDetailImage);
 
-        tvName.setText(authorName != null ? authorName : "Élève");
+        tvName.setText(authorName != null ? authorName : getString(R.string.adapter_study_default_student));
         tvTime.setText(formatTime(createdAt));
-        tvCategory.setText(category != null ? category : "Général");
+        tvCategory.setText(category != null ? category : getString(R.string.default_category));
         tvTitle.setText(title);
         tvContent.setText(content);
+
+        TextView btnDetailLike = findViewById(R.id.btnDetailLike);
+        TextView btnDetailShare = findViewById(R.id.btnDetailShare);
+        TextView btnDetailReport = findViewById(R.id.btnDetailReport);
+
+        if (btnDetailLike != null) {
+            btnDetailLike.setText(getString(R.string.likes_count_format, likesCount));
+            btnDetailLike.setTextColor(likedByCurrentUser ? androidx.core.content.ContextCompat.getColor(this, R.color.red) : androidx.core.content.ContextCompat.getColor(this, R.color.grey_777777));
+            btnDetailLike.setOnClickListener(v -> {
+                boolean liked = repository.toggleLikeQuestion(questionId, sessionManager.getUserId(), null);
+                likedByCurrentUser = liked;
+                likesCount = Math.max(0, likesCount + (liked ? 1 : -1));
+                btnDetailLike.setText(getString(R.string.likes_count_format, likesCount));
+                btnDetailLike.setTextColor(liked ? androidx.core.content.ContextCompat.getColor(this, R.color.red) : androidx.core.content.ContextCompat.getColor(this, R.color.grey_777777));
+            });
+        }
+
+        if (btnDetailShare != null) {
+            btnDetailShare.setOnClickListener(v -> {
+                android.content.Intent shareIntent = new android.content.Intent(android.content.Intent.ACTION_SEND);
+                shareIntent.setType("text/plain");
+                shareIntent.putExtra(android.content.Intent.EXTRA_SUBJECT, title);
+                shareIntent.putExtra(android.content.Intent.EXTRA_TEXT, title + "\n\n" + content + (imagePath != null ? getString(R.string.adapter_study_attachment_prefix, imagePath) : ""));
+                startActivity(android.content.Intent.createChooser(shareIntent, getString(R.string.chooser_share_subject)));
+            });
+        }
+
+        if (btnDetailReport != null) {
+            btnDetailReport.setOnClickListener(v -> {
+                new AlertDialog.Builder(this)
+                        .setTitle(R.string.adapter_study_dialog_report_title)
+                        .setMessage(R.string.adapter_study_dialog_report_msg)
+                        .setPositiveButton(R.string.adapter_btn_report, (dialog, which) -> {
+                            repository.reportQuestion(questionId, () -> {
+                                Toasty.success(this, getString(R.string.adapter_study_toast_reported), Toasty.LENGTH_SHORT).show();
+                                finish();
+                            });
+                        })
+                        .setNegativeButton(R.string.cancel, null)
+                        .show();
+            });
+        }
 
         if (imagePath != null && !imagePath.trim().isEmpty()) {
             boolean isVideo = isVideoPath(imagePath);
@@ -172,6 +204,7 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
                         android.content.Intent intent = new android.content.Intent(this, PdfViewerActivity.class);
                         intent.putExtra("pdf_path", imagePath);
                         intent.putExtra("pdf_title", title);
+                        intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
                         startActivity(intent);
                     };
                     layoutDetailPdf.setOnClickListener(pClick);
@@ -211,19 +244,19 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
 
             @Override
             public void onLikeReply(StudyReply reply) {
-                boolean isLiked = repository.toggleLikeReply(questionId, reply.getId(), sessionManager.getUserId(), null);
-                if (isLiked) {
-                    Toasty.success(StudyQuestionDetailActivity.this, "J'aime ajouté ❤️", Toasty.LENGTH_SHORT).show();
-                } else {
-                    Toasty.info(StudyQuestionDetailActivity.this, "J'aime retiré 🤍", Toasty.LENGTH_SHORT).show();
-                }
+                repository.toggleLikeReply(questionId, reply.getId(), sessionManager.getUserId(), () -> {
+                    List<StudyReply> cloudReplies = repository.getReplies(questionId);
+                    adapter.updateData(cloudReplies);
+                });
                 adapter.updateData(repository.getReplies(questionId));
             }
 
             @Override
             public void onReactionReply(StudyReply reply, String reactionType) {
-                repository.setReplyReaction(questionId, reply.getId(), sessionManager.getUserId(), reactionType, null);
-                Toasty.success(StudyQuestionDetailActivity.this, "Réaction enregistrée !", Toasty.LENGTH_SHORT).show();
+                repository.setReplyReaction(questionId, reply.getId(), sessionManager.getUserId(), reactionType, () -> {
+                    List<StudyReply> cloudReplies = repository.getReplies(questionId);
+                    adapter.updateData(cloudReplies);
+                });
                 adapter.updateData(repository.getReplies(questionId));
             }
         });
@@ -253,7 +286,7 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
         btnSend.setOnClickListener(v -> {
             String replyText = etReply.getText().toString().trim();
             if (replyText.isEmpty() && (savedReplyFilePath == null || savedReplyFilePath.trim().isEmpty())) {
-                Toasty.warning(this, "Veuillez saisir une réponse ou joindre un média", Toasty.LENGTH_SHORT).show();
+                Toasty.warning(this, getString(R.string.toast_fill_reply_or_media), Toasty.LENGTH_SHORT).show();
                 return;
             }
 
@@ -273,7 +306,7 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
                 etReply.setText("");
                 savedReplyFilePath = null;
                 if (layoutReplyMediaPreview != null) layoutReplyMediaPreview.setVisibility(View.GONE);
-                Toasty.success(StudyQuestionDetailActivity.this, "Réponse publiée avec succès ! 🚀", Toasty.LENGTH_SHORT).show();
+                Toasty.success(StudyQuestionDetailActivity.this, getString(R.string.toast_reply_published_success), Toasty.LENGTH_SHORT).show();
             });
         });
 
@@ -295,47 +328,49 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
         etEdit.setPadding(32, 24, 32, 24);
 
         new AlertDialog.Builder(this)
-                .setTitle("Modifier la réponse ✏️")
+                .setTitle(R.string.dialog_title_edit_reply)
                 .setView(etEdit)
-                .setPositiveButton("Enregistrer", (dialog, which) -> {
+                .setPositiveButton(R.string.btn_save, (dialog, which) -> {
                     String newText = etEdit.getText().toString().trim();
                     if (!newText.isEmpty()) {
+                        etEdit.setFocusable(false);
+                        etEdit.setFocusableInTouchMode(false);
                         repository.editReply(questionId, reply.getId(), newText, () -> {
-                            Toasty.success(this, "Réponse modifiée avec succès", Toasty.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.toast_reply_updated_success), Toasty.LENGTH_SHORT).show();
                             List<StudyReply> cloudReplies = repository.getReplies(questionId);
                             adapter.updateData(cloudReplies);
                         });
                     }
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
     private void showReportReplyDialog(StudyReply reply) {
         new AlertDialog.Builder(this)
-                .setTitle("Signaler la réponse 🚩")
-                .setMessage("Voulez-vous signaler cette réponse comme inappropriée ou contraire aux règles ?")
-                .setPositiveButton("Signaler", (dialog, which) -> {
+                .setTitle(R.string.dialog_title_report_reply)
+                .setMessage(R.string.dialog_message_report_reply)
+                .setPositiveButton(R.string.adapter_btn_report, (dialog, which) -> {
                     repository.reportReply(questionId, reply.getId(), () -> {
-                        Toasty.success(this, "Réponse signalée et masquée", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(this, getString(R.string.toast_reply_reported_success), Toasty.LENGTH_SHORT).show();
                         List<StudyReply> cloudReplies = repository.getReplies(questionId);
                         adapter.updateData(cloudReplies);
                     });
                 })
-                .setNegativeButton("Annuler", null)
+                .setNegativeButton(R.string.cancel, null)
                 .show();
     }
 
     private String formatTime(String dateTime) {
         try {
-            if (dateTime == null || dateTime.trim().isEmpty()) return "À l'instant";
+            if (dateTime == null || dateTime.trim().isEmpty()) return getString(R.string.time_just_now);
             SimpleDateFormat inputFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
             Date date = inputFormat.parse(dateTime);
-            if (date == null) return "À l'instant";
+            if (date == null) return getString(R.string.time_just_now);
             SimpleDateFormat outputFormat = new SimpleDateFormat("dd/MM à HH:mm", Locale.getDefault());
             return outputFormat.format(date);
         } catch (Exception e) {
-            return "À l'instant";
+            return getString(R.string.time_just_now);
         }
     }
 
@@ -355,7 +390,7 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
     @Override
     public boolean onCreateOptionsMenu(android.view.Menu menu) {
         if (authorUserId != -1 && authorUserId == sessionManager.getUserId()) {
-            menu.add(0, 3001, 0, "🗑️ Supprimer le sujet");
+            menu.add(0, 3001, 0, R.string.menu_delete_subject);
         }
         return true;
     }
@@ -367,15 +402,15 @@ public class StudyQuestionDetailActivity extends AppCompatActivity {
             return true;
         } else if (item.getItemId() == 3001) {
             new AlertDialog.Builder(this)
-                    .setTitle("Supprimer la publication 🗑️")
-                    .setMessage("Voulez-vous vraiment supprimer cette publication ?")
-                    .setPositiveButton("Supprimer", (dialog, which) -> {
+                    .setTitle(R.string.dialog_title_delete_publication)
+                    .setMessage(R.string.dialog_message_delete_publication)
+                    .setPositiveButton(R.string.delete, (dialog, which) -> {
                         repository.deleteQuestion(questionId, () -> {
-                            Toasty.success(this, "Publication supprimée", Toasty.LENGTH_SHORT).show();
+                            Toasty.success(this, getString(R.string.toast_publication_deleted), Toasty.LENGTH_SHORT).show();
                             finish();
                         });
                     })
-                    .setNegativeButton("Annuler", null)
+                    .setNegativeButton(R.string.cancel, null)
                     .show();
             return true;
         }

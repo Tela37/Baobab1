@@ -15,12 +15,14 @@ import androidx.core.app.NotificationManagerCompat;
 
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.activities.AcceuilActivity;
+import td.teladoum.baobab.activities.AmiActivity;
 import td.teladoum.baobab.activities.ChatActivity;
+import td.teladoum.baobab.activities.NotificationActivity;
 
 public class NotificationHelper {
 
     public static final String CHANNEL_ID = "chat_messages_channel";
-    public static final String CHANNEL_NAME = "Messages de chat";
+    public static final String CHANNEL_NAME = "Notifications BaobabTD";
     private static final int BADGE_NOTIF_ID = 99991;
 
     public static void createNotificationChannel(Context context) {
@@ -30,7 +32,7 @@ public class NotificationHelper {
                     CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_HIGH
             );
-            channel.setDescription("Notifications de nouveaux messages reçus");
+            channel.setDescription("Notifications et messages BaobabTD");
             channel.setShowBadge(true);
 
             NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -61,6 +63,7 @@ public class NotificationHelper {
         }
 
         Intent intent = new Intent(context, AcceuilActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context,
                 0,
@@ -69,7 +72,7 @@ public class NotificationHelper {
         );
 
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.baoba1)
+                .setSmallIcon(R.drawable.chaticon)
                 .setContentTitle("Baobab TD")
                 .setContentText(totalUnreadCount + " élément(s) non lu(s)")
                 .setPriority(NotificationCompat.PRIORITY_LOW)
@@ -85,11 +88,11 @@ public class NotificationHelper {
         }
     }
 
-    public static void showNotification(Context context,
-                                        String title,
-                                        String body,
-                                        int conversationId,
-                                        String receiverName) {
+    public static void showChatNotification(Context context,
+                                          String title,
+                                          String body,
+                                          int conversationId,
+                                          String receiverName) {
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
@@ -103,19 +106,98 @@ public class NotificationHelper {
         Intent intent = new Intent(context, ChatActivity.class);
         intent.putExtra("conversation_id", conversationId);
         intent.putExtra("receiver_name", receiverName);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
 
         PendingIntent pendingIntent = PendingIntent.getActivity(
                 context,
-                conversationId,
+                conversationId != 0 ? conversationId : (int) System.currentTimeMillis(),
                 intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
         );
 
+        androidx.core.app.Person sender = new androidx.core.app.Person.Builder()
+                .setName(receiverName != null && !receiverName.isEmpty() ? receiverName : title)
+                .build();
+
+        NotificationCompat.MessagingStyle messagingStyle = new NotificationCompat.MessagingStyle(sender)
+                .addMessage(body, System.currentTimeMillis(), sender);
+
+        String KEY_TEXT_REPLY = "key_text_reply";
+        androidx.core.app.RemoteInput remoteInput = new androidx.core.app.RemoteInput.Builder(KEY_TEXT_REPLY)
+                .setLabel("Répondre")
+                .build();
+
+        Intent replyIntent = new Intent(context, NotificationReplyReceiver.class);
+        replyIntent.putExtra("conversation_id", conversationId);
+        replyIntent.putExtra("receiver_name", receiverName);
+
+        PendingIntent replyPendingIntent = PendingIntent.getBroadcast(
+                context,
+                conversationId != 0 ? conversationId + 1000 : (int) System.currentTimeMillis() + 1000,
+                replyIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        NotificationCompat.Action action = new NotificationCompat.Action.Builder(
+                android.R.drawable.ic_menu_send,
+                "Répondre",
+                replyPendingIntent
+        )
+        .addRemoteInput(remoteInput)
+        .build();
+
         NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
-                .setSmallIcon(R.drawable.baoba1)
+                .setSmallIcon(R.drawable.chaticon)
+                .setStyle(messagingStyle)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .addAction(action)
+                .setContentIntent(pendingIntent);
+
+        try {
+            NotificationManagerCompat manager = NotificationManagerCompat.from(context);
+            manager.notify((int) System.currentTimeMillis(), builder.build());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void showFriendRequestNotification(Context context, String title, String body) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+        }
+
+        createNotificationChannel(context);
+
+        Intent intent = new Intent(context, AmiActivity.class);
+        intent.putExtra("open_requests", true);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                context,
+                999,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        NotificationCompat.BigTextStyle bigTextStyle = new NotificationCompat.BigTextStyle()
+                .bigText(body);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_nav_friends)
+                .setStyle(bigTextStyle)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
                 .setAutoCancel(true)
                 .setContentIntent(pendingIntent);
 
@@ -126,5 +208,54 @@ public class NotificationHelper {
             e.printStackTrace();
         }
     }
-}
 
+    public static void showGeneralNotification(Context context, String title, String body) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ActivityCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+        }
+
+        createNotificationChannel(context);
+
+        Intent intent = new Intent(context, NotificationActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+
+        PendingIntent pendingIntent = PendingIntent.getActivity(
+                context,
+                888,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+        );
+
+        NotificationCompat.BigTextStyle bigTextStyle = new NotificationCompat.BigTextStyle()
+                .bigText(body);
+
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notifications)
+                .setStyle(bigTextStyle)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setDefaults(NotificationCompat.DEFAULT_ALL)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent);
+
+        try {
+            NotificationManagerCompat manager = NotificationManagerCompat.from(context);
+            manager.notify((int) System.currentTimeMillis(), builder.build());
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void showNotification(Context context,
+                                        String title,
+                                        String body,
+                                        int conversationId,
+                                        String receiverName) {
+        showChatNotification(context, title, body, conversationId, receiverName);
+    }
+}

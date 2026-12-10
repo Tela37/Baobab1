@@ -15,35 +15,24 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import javax.inject.Inject;
-import javax.inject.Singleton;
-import dagger.hilt.android.qualifiers.ApplicationContext;
-
-import td.teladoum.baobab.db.AppDatabase;
-import td.teladoum.baobab.db.entities.MarketplaceEntity;
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.MarketplaceItem;
 import td.teladoum.baobab.utils.TimeUtils;
 
 /**
  * Repository pour la Marketplace (Acheter, Vendre, Services, Location, Emploi).
- * Synchronise les annonces en temps réel via Firebase Realtime Database (`marketplace_items`)
- * et assure la persistance hors-ligne locale avec Room Database.
+ * Synchronise les annonces en temps réel via Firebase Realtime Database (`marketplace_items`).
  */
-@Singleton
 public class MarketplaceRepository {
 
     private static final Map<Integer, MarketplaceItem> itemCache = new ConcurrentHashMap<>();
     private final Context context;
 
-    @Inject
-    public MarketplaceRepository(@ApplicationContext Context context) {
+    public MarketplaceRepository(Context context) {
         this.context = context != null ? context.getApplicationContext() : null;
-        loadFromRoom();
     }
 
     public List<MarketplaceItem> getAllItems() {
-        loadFromRoom();
         List<MarketplaceItem> list = new ArrayList<>(itemCache.values());
         list.sort((i1, i2) -> Integer.compare(i2.getId(), i1.getId()));
         return list;
@@ -56,9 +45,7 @@ public class MarketplaceRepository {
         }
         List<MarketplaceItem> filtered = new ArrayList<>();
         for (MarketplaceItem item : all) {
-            String itemCat = item.getCategory() != null ? item.getCategory() : "";
-            if (category.equalsIgnoreCase(itemCat) ||
-                ("IMMOBILIER".equalsIgnoreCase(category) && "LOCATION".equalsIgnoreCase(itemCat))) {
+            if (category.equalsIgnoreCase(item.getCategory())) {
                 filtered.add(item);
             }
         }
@@ -92,19 +79,11 @@ public class MarketplaceRepository {
         itemCache.put(id, item);
 
         try {
-            AppDatabase db = AppDatabase.getInstance(context);
-            if (db != null) {
-                MarketplaceEntity entity = MarketplaceEntity.fromModel(item);
-                if (entity != null) db.marketplaceDao().insertItem(entity);
-            }
-        } catch (Exception ignored) {}
-
-        try {
             DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("marketplace_items").child(String.valueOf(id));
             ref.setValue(item).addOnSuccessListener(aVoid -> {
                 if (onSuccess != null) onSuccess.run();
             }).addOnFailureListener(e -> {
-                if (onSuccess != null) onSuccess.run(); // Posté localement
+                if (onSuccess != null) onSuccess.run();
             });
         } catch (Exception e) {
             if (onSuccess != null) onSuccess.run();
@@ -213,7 +192,6 @@ public class MarketplaceRepository {
                                 } catch (Exception ignored2) {}
                             }
                         }
-                        saveAllToRoom(cloudItems);
                         synchronized (syncCallbacks) {
                             for (Runnable cb : syncCallbacks) {
                                 if (cb != null) cb.run();
@@ -247,12 +225,6 @@ public class MarketplaceRepository {
     public void deleteItem(int itemId) {
         itemCache.remove(itemId);
         try {
-            AppDatabase db = AppDatabase.getInstance(context);
-            if (db != null) {
-                db.marketplaceDao().deleteItemById(itemId);
-            }
-        } catch (Exception ignored) {}
-        try {
             FirebaseHelper.getInstance().getRealtimeDb().getReference("marketplace_items").child(String.valueOf(itemId)).removeValue();
         } catch (Exception ignored) {}
     }
@@ -262,63 +234,12 @@ public class MarketplaceRepository {
         if (item != null) {
             item.setViewsCount(item.getViewsCount() + 1);
             try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    MarketplaceEntity entity = MarketplaceEntity.fromModel(item);
-                    if (entity != null) db.marketplaceDao().insertItem(entity);
-                }
-            } catch (Exception ignored) {}
-            try {
                 FirebaseHelper.getInstance().getRealtimeDb().getReference("marketplace_items").child(String.valueOf(itemId)).child("viewsCount").setValue(item.getViewsCount());
             } catch (Exception ignored) {}
         }
     }
 
-    private void loadFromRoom() {
-        if (context == null) return;
-        try {
-            AppDatabase db = AppDatabase.getInstance(context);
-            if (db != null) {
-                List<MarketplaceEntity> entities = db.marketplaceDao().getAllItems();
-                if (entities != null) {
-                    for (MarketplaceEntity entity : entities) {
-                        MarketplaceItem item = entity.toModel();
-                        if (item != null) {
-                            itemCache.put(item.getId(), item);
-                        }
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-    }
-
-    private void saveToRoom(MarketplaceItem item) {
-        if (context == null || item == null) return;
-        new Thread(() -> {
-            try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    MarketplaceEntity entity = MarketplaceEntity.fromModel(item);
-                    if (entity != null) db.marketplaceDao().insertItem(entity);
-                }
-            } catch (Exception ignored) {}
-        }).start();
-    }
-
-    private void saveAllToRoom(List<MarketplaceItem> items) {
-        if (context == null || items == null) return;
-        new Thread(() -> {
-            try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    List<MarketplaceEntity> entities = new ArrayList<>();
-                    for (MarketplaceItem item : items) {
-                        MarketplaceEntity entity = MarketplaceEntity.fromModel(item);
-                        if (entity != null) entities.add(entity);
-                    }
-                    db.marketplaceDao().insertItems(entities);
-                }
-            } catch (Exception ignored) {}
-        }).start();
+    public static void clearCaches() {
+        itemCache.clear();
     }
 }

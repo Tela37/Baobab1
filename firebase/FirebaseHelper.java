@@ -15,33 +15,51 @@ import java.util.Map;
 
 import td.teladoum.baobab.models.AppNotification;
 import td.teladoum.baobab.models.Comment;
+import td.teladoum.baobab.models.Conversation;
 import td.teladoum.baobab.models.Group;
 import td.teladoum.baobab.models.GroupMessage;
 import td.teladoum.baobab.models.Message;
 import td.teladoum.baobab.models.Post;
 import td.teladoum.baobab.models.Story;
 import td.teladoum.baobab.models.User;
+import td.teladoum.baobab.repositories.UserRepository;
 
 /**
- * Assistant Firebase gérant l'authentification, Firestore (exclusivement pour les comptes utilisateurs)
- * et Realtime Database (pour les comptes et toutes les autres données : posts, messages, notifications, stories, etc.).
+ * 📚 [GUIDE PÉDAGOGIQUE - FirebaseHelper]
+ * Cette classe centralise toutes les interactions avec les services Firebase :
+ * 1. FirebaseAuth : Gestion de la connexion, inscription et authentification des utilisateurs.
+ * 2. Cloud Firestore : Stockage sécurisé des profils utilisateurs et données d'administration.
+ * 3. Realtime Database : Stockage en temps réel des publications (posts), messages, stories, groupes et notifications.
  */
 public class FirebaseHelper {
 
+    // Instance unique (Design Pattern Singleton) pour éviter les connexions multiples redondantes
     private static FirebaseHelper instance;
     private final FirebaseAuth auth;
     private final FirebaseFirestore firestore;
     private final FirebaseDatabase realtimeDb;
 
+    /**
+     * Constructeur privé (Singleton) : initialise les instances de Firebase et active la persistance hors-ligne.
+     */
     private FirebaseHelper() {
         auth = FirebaseAuth.getInstance();
         firestore = FirebaseFirestore.getInstance();
         realtimeDb = FirebaseDatabase.getInstance();
         try {
+            // Active la mise en cache locale pour Realtime Database (fonctionnement hors-ligne)
             realtimeDb.setPersistenceEnabled(true);
+            realtimeDb.getReference("conversations").keepSynced(true);
+            realtimeDb.getReference("messages").keepSynced(true);
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Récupère l'instance unique de FirebaseHelper de manière thread-safe.
+     */
+    /**
+     * Retourne l'instance unique (Singleton) de FirebaseHelper.
+     */
     public static synchronized FirebaseHelper getInstance() {
         if (instance == null) {
             instance = new FirebaseHelper();
@@ -49,28 +67,55 @@ public class FirebaseHelper {
         return instance;
     }
 
+    /**
+     * Retourne l'instance de FirebaseAuth.
+     */
     public FirebaseAuth getAuth() {
         return auth;
     }
 
+    /**
+     * Retourne l'instance de FirebaseFirestore.
+     */
     public FirebaseFirestore getFirestore() {
         return firestore;
     }
 
+    /**
+     * Retourne l'instance de FirebaseDatabase.
+     */
     public FirebaseDatabase getRealtimeDb() {
         return realtimeDb;
     }
 
+    /**
+     * Connexion d'un utilisateur avec son email et son mot de passe via Firebase Auth.
+     */
+    /**
+     * Connecte un utilisateur via Firebase Auth.
+     */
     public void loginUser(String email, String password, OnCompleteListener<AuthResult> listener) {
         if (email == null || password == null) return;
         auth.signInWithEmailAndPassword(email, password).addOnCompleteListener(listener);
     }
 
+    /**
+     * Inscription d'un nouvel utilisateur avec email et mot de passe via Firebase Auth.
+     */
+    /**
+     * Enregistre un utilisateur via Firebase Auth.
+     */
     public void registerUser(String email, String password, OnCompleteListener<AuthResult> listener) {
         if (email == null || password == null) return;
         auth.createUserWithEmailAndPassword(email, password).addOnCompleteListener(listener);
     }
 
+    /**
+     * Écoute en temps réel les messages d'une conversation spécifique sur Firestore.
+     */
+    /**
+     * Écoute les messages d'une conversation en temps réel depuis Firestore.
+     */
     public ListenerRegistration listenToMessages(int conversationId, EventListener<QuerySnapshot> listener) {
         return firestore.collection("conversations")
                 .document(String.valueOf(conversationId))
@@ -79,6 +124,12 @@ public class FirebaseHelper {
                 .addSnapshotListener(listener);
     }
 
+    /**
+     * Enregistre un badge de récompense utilisateur dans Firestore.
+     */
+    /**
+     * Enregistre un badge de récompense utilisateur dans Firestore.
+     */
     public void saveRewardBadgeToFirestore(int userId, int activeBadges, long timestamp) {
         Map<String, Object> map = new HashMap<>();
         map.put("userId", userId);
@@ -87,6 +138,12 @@ public class FirebaseHelper {
         firestore.collection("rewards").document(userId + "_" + timestamp).set(map);
     }
 
+    /**
+     * Synchronise le jeton FCM (Cloud Messaging) pour les notifications push.
+     */
+    /**
+     * Synchronise le jeton FCM de l'utilisateur.
+     */
     public void syncFcmToken(int userId, String token) {
         if (userId <= 0 || token == null || token.isEmpty()) return;
 
@@ -98,6 +155,29 @@ public class FirebaseHelper {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Supprime le jeton FCM lors de la déconnexion.
+     */
+    /**
+     * Supprime le jeton FCM de l'utilisateur.
+     */
+    public void clearFcmToken(int userId) {
+        if (userId <= 0) return;
+
+        try {
+            realtimeDb.getReference("users").child(String.valueOf(userId)).child("fcmToken").removeValue();
+            Map<String, Object> map = new HashMap<>();
+            map.put("fcmToken", null);
+            firestore.collection("users").document(String.valueOf(userId)).set(map, com.google.firebase.firestore.SetOptions.merge());
+        } catch (Exception ignored) {}
+    }
+
+    /**
+     * Abonne l'appareil aux sujets de notification globaux (annonces et mises à jour).
+     */
+    /**
+     * Abonne l'appareil aux topics de notification FCM.
+     */
     public void subscribeToFcmTopics() {
         try {
             com.google.firebase.messaging.FirebaseMessaging.getInstance().subscribeToTopic("announcements");
@@ -105,17 +185,25 @@ public class FirebaseHelper {
         } catch (Exception ignored) {}
     }
 
-    // --- USER ACCOUNTS (Firestore + Realtime DB copy) ---
+    // =========================================================================
+    // --- COMPTES UTILISATEURS (Synchronisation Firestore + Realtime DB) ---
+    // =========================================================================
 
-    public void syncUserProfileToFirestore(User user) {
-        if (user == null) return;
+    /**
+     * [MÉTHODE CLÉ - MAP UTILISATEUR]
+     * Crée une Map universelle contenant toutes les informations d'un utilisateur.
+     * Fournit à la fois les formats snake_case (`is_admin`, `is_super_admin`, `is_verified`, `is_fondateur`)
+     * et les formats courts (`admin`, `superAdmin`, `verified`, `fondateur`) pour assurer
+     * une compatibilité à 100% entre Firestore et Realtime Database, quelles que soient les requêtes.
+     */
+    private Map<String, Object> createUserMap(User user) {
         Map<String, Object> map = new HashMap<>();
+        if (user == null) return map;
         map.put("id", user.getId());
         map.put("name", user.getName());
         map.put("first_name", user.getFirstName());
         map.put("last_name", user.getLastName());
         map.put("email", user.getEmail());
-        // password no longer stored in database per instructions
         map.put("phone", user.getPhone());
         map.put("dob", user.getDob());
         map.put("neighborhood", user.getNeighborhood());
@@ -126,44 +214,110 @@ public class FirebaseHelper {
         map.put("relationship_status", user.getRelationshipStatus());
         map.put("gender", user.getGender());
         map.put("bio", user.getBio());
-        map.put("is_admin", user.isAdmin());
-        map.put("is_verified", user.isVerified());
-        map.put("firebaseUid", user.getFirebaseUid());
 
-        if (user.getEmail() != null) {
-            firestore.collection("users").document(String.valueOf(user.getId())).set(map)
-                    .addOnCompleteListener(task -> {
-                        if (!task.isSuccessful() && task.getException() != null) {
-                            android.util.Log.e("FirebaseHelper", "Firestore user sync failed: " + task.getException().getMessage());
-                        }
-                    });
-        }
+        // Récupération des rôles et statuts
+        boolean isAdmin = user.isAdmin();
+        boolean isSuperAdmin = user.isSuperAdmin();
+        boolean isVerified = user.isVerified();
+        boolean isFondateur = user.isFondateur();
+
+        // Double formatage pour éviter toute divergence de clés entre les bases de données
+        map.put("admin", isAdmin);
+        map.put("is_admin", isAdmin);
+
+        map.put("superAdmin", isSuperAdmin);
+        map.put("is_super_admin", isSuperAdmin);
+
+        map.put("verified", isVerified);
+        map.put("is_verified", isVerified);
+
+        map.put("fondateur", isFondateur);
+        map.put("is_fondateur", isFondateur);
+
+        map.put("firebaseUid", user.getFirebaseUid());
+        return map;
     }
 
+    /**
+     * Synchronise le profil utilisateur dans Cloud Firestore.
+     */
+    /**
+     * Synchronise le profil utilisateur dans Firestore.
+     */
+    public void syncUserProfileToFirestore(User user) {
+        if (user == null || user.getId() <= 0) return;
+        Map<String, Object> map = createUserMap(user);
+
+        firestore.collection("users").document(String.valueOf(user.getId())).set(map)
+                .addOnCompleteListener(task -> {
+                    if (!task.isSuccessful() && task.getException() != null) {
+                        android.util.Log.e("FirebaseHelper", "Firestore user sync failed: " + task.getException().getMessage());
+                    }
+                });
+    }
+
+    /**
+     * Synchronise le profil utilisateur dans Realtime Database.
+     */
+    /**
+     * Synchronise les données utilisateur dans Realtime Database.
+     */
     public void syncUserToRealtimeDb(User user) {
-        if (user == null) return;
+        if (user == null || user.getId() <= 0) return;
+        Map<String, Object> map = createUserMap(user);
+
         DatabaseReference ref = realtimeDb.getReference("users").child(String.valueOf(user.getId()));
-        ref.setValue(user).addOnCompleteListener(task -> {
+        ref.setValue(map).addOnCompleteListener(task -> {
             if (!task.isSuccessful() && task.getException() != null) {
                 android.util.Log.e("FirebaseHelper", "RealtimeDB user sync failed: " + task.getException().getMessage());
             }
         });
     }
 
+    /**
+     * Synchronise l'utilisateur sur Firestore et Realtime DB avec écouteurs de succès/échec (utilisé lors de l'inscription).
+     */
+    public void syncUserToRealtimeDbWithListener(User user, com.google.android.gms.tasks.OnSuccessListener<Void> onSuccess, com.google.android.gms.tasks.OnFailureListener onFailure) {
+        if (user == null || user.getId() <= 0) {
+            if (onFailure != null) onFailure.onFailure(new IllegalArgumentException("User is null"));
+            return;
+        }
+        Map<String, Object> map = createUserMap(user);
+
+        firestore.collection("users").document(String.valueOf(user.getId())).set(map)
+                .addOnSuccessListener(aVoid -> {
+                    realtimeDb.getReference("users").child(String.valueOf(user.getId())).setValue(map)
+                            .addOnSuccessListener(onSuccess)
+                            .addOnFailureListener(onFailure);
+                })
+                .addOnFailureListener(onFailure);
+    }
+
+    /**
+     * Supprime toutes les données cloud d'un utilisateur (Firestore et Realtime DB).
+     */
     public void deleteUserDataFromCloud(int userId) {
         firestore.collection("users").document(String.valueOf(userId)).delete();
         realtimeDb.getReference("users").child(String.valueOf(userId)).removeValue();
     }
 
+    /**
+     * Enregistre un blocage d'utilisateur dans Realtime Database.
+     */
     public void syncBlockToRealtimeDb(int blockerId, int blockedId) {
         realtimeDb.getReference("blocks").child(String.valueOf(blockerId)).child(String.valueOf(blockedId)).setValue(true);
     }
 
+    /**
+     * Enregistre une récompense utilisateur.
+     */
     public void syncUserRewardToRealtimeDb(int userId, String rewardType) {
         realtimeDb.getReference("rewards").child(String.valueOf(userId)).push().setValue(rewardType);
     }
 
-    // --- ALL OTHER DATA (Realtime Database exclusively) ---
+    // =========================================================================
+    // --- AUTRES DONNÉES (Realtime Database exclusivement) ---
+    // =========================================================================
 
     public void syncPostToRealtimeDb(Post post) {
         if (post == null) return;
@@ -173,6 +327,16 @@ public class FirebaseHelper {
                         android.util.Log.e("FirebaseHelper", "Post sync failed: " + task.getException().getMessage());
                     }
                 });
+    }
+
+    public void syncPostToRealtimeDbWithListener(Post post, com.google.android.gms.tasks.OnSuccessListener<Void> onSuccess, com.google.android.gms.tasks.OnFailureListener onFailure) {
+        if (post == null) {
+            if (onFailure != null) onFailure.onFailure(new IllegalArgumentException("Post is null"));
+            return;
+        }
+        realtimeDb.getReference("posts").child(String.valueOf(post.getId())).setValue(post)
+                .addOnSuccessListener(onSuccess)
+                .addOnFailureListener(onFailure);
     }
 
     public void deletePostFromCloud(int postId) {
@@ -194,11 +358,55 @@ public class FirebaseHelper {
     }
 
     public void syncConversationToRealtimeDb(int convId, int user1Id, int user2Id) {
+        UserRepository userRepo = new UserRepository();
+        User u1 = userRepo.getUserById(user1Id);
+        User u2 = userRepo.getUserById(user2Id);
+
+        String uid1 = u1 != null ? u1.getFirebaseUid() : null;
+        String uid2 = u2 != null ? u2.getFirebaseUid() : null;
+
         Map<String, Object> map = new HashMap<>();
         map.put("id", convId);
         map.put("user1Id", user1Id);
         map.put("user2Id", user2Id);
-        realtimeDb.getReference("conversations").child(String.valueOf(convId)).setValue(map);
+        if (uid1 != null && !uid1.isEmpty()) map.put("participant1FirebaseUid", uid1);
+        if (uid2 != null && !uid2.isEmpty()) map.put("participant2FirebaseUid", uid2);
+
+        Map<String, Boolean> participants = new HashMap<>();
+        if (uid1 != null && !uid1.isEmpty()) participants.put(uid1, true);
+        if (uid2 != null && !uid2.isEmpty()) participants.put(uid2, true);
+        map.put("participants", participants);
+
+        realtimeDb.getReference("conversations").child(String.valueOf(convId)).updateChildren(map);
+        if (user1Id > 0) {
+            realtimeDb.getReference("user_conversations").child(String.valueOf(user1Id)).child(String.valueOf(convId)).updateChildren(map);
+        }
+        if (user2Id > 0) {
+            realtimeDb.getReference("user_conversations").child(String.valueOf(user2Id)).child(String.valueOf(convId)).updateChildren(map);
+        }
+    }
+
+    public void syncConversationToRealtimeDb(Conversation conversation) {
+        if (conversation == null) return;
+        DatabaseReference conversationRef = realtimeDb
+                .getReference("conversations")
+                .child(String.valueOf(conversation.getId()));
+
+        Map<String, Object> updates = new HashMap<>();
+        updates.put("id", conversation.getId());
+        updates.put("user1Id", conversation.getUser1Id());
+        updates.put("user2Id", conversation.getUser2Id());
+        updates.put("participant1FirebaseUid", conversation.getParticipant1FirebaseUid());
+        updates.put("participant2FirebaseUid", conversation.getParticipant2FirebaseUid());
+        updates.put("participants", conversation.getParticipants());
+
+        conversationRef.updateChildren(updates);
+        if (conversation.getUser1Id() > 0) {
+            realtimeDb.getReference("user_conversations").child(String.valueOf(conversation.getUser1Id())).child(String.valueOf(conversation.getId())).updateChildren(updates);
+        }
+        if (conversation.getUser2Id() > 0) {
+            realtimeDb.getReference("user_conversations").child(String.valueOf(conversation.getUser2Id())).child(String.valueOf(conversation.getId())).updateChildren(updates);
+        }
     }
 
     public void syncMessageReactionToRealtimeDb(int messageId, int userId, String reaction) {
@@ -222,7 +430,7 @@ public class FirebaseHelper {
     public void syncStoryToRealtimeDb(Story story) {
         if (story == null) return;
         realtimeDb.getReference("stories").child(String.valueOf(story.getId())).setValue(story)
-                .addOnCompleteListener(task -> {
+        .addOnCompleteListener(task -> {
                     if (!task.isSuccessful() && task.getException() != null) {
                         android.util.Log.e("FirebaseHelper", "Story sync failed: " + task.getException().getMessage());
                     }
@@ -244,7 +452,12 @@ public class FirebaseHelper {
 
     public void syncGroupMessageToRealtimeDb(int groupId, GroupMessage gMsg) {
         if (gMsg == null) return;
-        realtimeDb.getReference("group_messages").child(String.valueOf(groupId)).child(String.valueOf(gMsg.getId())).setValue(gMsg);
+        realtimeDb.getReference("group_messages").child(String.valueOf(groupId)).child(String.valueOf(gMsg.getId())).setValue(gMsg)
+                .addOnCompleteListener(task -> {
+                    if (!task.isSuccessful() && task.getException() != null) {
+                        android.util.Log.e("FirebaseHelper", "Group message sync failed: " + task.getException().getMessage());
+                    }
+                });
     }
 
     public void syncNotificationToRealtimeDb(AppNotification notif) {
@@ -260,5 +473,16 @@ public class FirebaseHelper {
     public void removeFriendRequestFromRealtimeDb(int senderId, int receiverId) {
         String reqKey = senderId + "_" + receiverId;
         realtimeDb.getReference("friend_requests").child(reqKey).removeValue();
+    }
+
+    public void syncFriendToRealtimeDb(int userId1, int userId2, boolean isFriend) {
+        int u1 = Math.min(userId1, userId2);
+        int u2 = Math.max(userId1, userId2);
+        String key = u1 + "_" + u2;
+        if (isFriend) {
+            realtimeDb.getReference("friends").child(key).setValue(true);
+        } else {
+            realtimeDb.getReference("friends").child(key).removeValue();
+        }
     }
 }

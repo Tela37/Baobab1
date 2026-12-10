@@ -31,10 +31,10 @@ import td.teladoum.baobab.utils.SessionManager;
 public class AdMobManager {
 
     // Identifiants de production AdMob
-    public static final String BANNER_ID = "ca-app-pub-8491683016812585/6695849321";
-    public static final String INTERSTITIAL_ID = "ca-app-pub-8491683016812585/5430869113";
-    public static final String NATIVE_ID = "ca-app-pub-8491683016812585/5849671512";
-    public static final String REWARDED_ID = "ca-app-pub-8491683016812585/5280367860";
+    public static final String BANNER_ID = "ca-app-pub-8491683016812585/8911971593";
+    public static final String INTERSTITIAL_ID = "ca-app-pub-8491683016812585/8253496049";
+    public static final String NATIVE_ID = "ca-app-pub-8491683016812585/5735143910";
+    public static final String REWARDED_ID = "ca-app-pub-8491683016812585/5403971425";
 
     private static InterstitialAd mInterstitialAd;
     private static RewardedAd mRewardedAd;

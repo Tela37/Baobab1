@@ -66,22 +66,61 @@ public class StudyHelpRepository {
     }
 
     public void syncQuestionsFromCloud(Runnable onComplete) {
+        int currentUserId = -1;
+        try {
+            if (context != null) {
+                SessionManager sm = new SessionManager(context);
+                currentUserId = sm.getUserId();
+            }
+        } catch (Exception ignored) {}
+
         try {
             DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_questions");
+            final int finalUserId = currentUserId;
             ref.addValueEventListener(new ValueEventListener() {
                 @Override
                 public void onDataChange(@NonNull DataSnapshot snapshot) {
                     questionCache.clear();
+                    List<com.google.android.gms.tasks.Task<Void>> tasks = new ArrayList<>();
                     for (DataSnapshot snap : snapshot.getChildren()) {
                         try {
                             StudyQuestion q = snap.getValue(StudyQuestion.class);
-                            if (q != null) {
+                            if (q != null && !q.isReported()) {
+                                StudyQuestion cached = questionCache.get(q.getId());
+                                if (cached != null) {
+                                    q.setLikedByCurrentUser(cached.isLikedByCurrentUser());
+                                    q.setLikesCount(cached.getLikesCount());
+                                }
+
                                 questionCache.put(q.getId(), q);
                                 syncRepliesForCount(q.getId(), onComplete);
+
+                                if (finalUserId != -1) {
+                                    com.google.android.gms.tasks.Task<Void> task = FirebaseHelper.getInstance().getRealtimeDb()
+                                            .getReference("study_question_likes")
+                                            .child(String.valueOf(q.getId()))
+                                            .child(String.valueOf(finalUserId))
+                                            .get()
+                                            .addOnSuccessListener(ds -> {
+                                                Boolean liked = ds.getValue(Boolean.class);
+                                                q.setLikedByCurrentUser(liked != null && liked);
+                                            })
+                                            .continueWith(t -> null);
+                                    tasks.add(task);
+                                }
                             }
                         } catch (Exception ignored) {}
                     }
-                    if (onComplete != null) onComplete.run();
+
+                    Runnable notifyDone = () -> {
+                        if (onComplete != null) onComplete.run();
+                    };
+
+                    if (!tasks.isEmpty() && finalUserId != -1) {
+                        com.google.android.gms.tasks.Tasks.whenAllComplete(tasks).addOnCompleteListener(t -> notifyDone.run());
+                    } else {
+                        notifyDone.run();
+                    }
                 }
 
                 @Override
@@ -91,6 +130,60 @@ public class StudyHelpRepository {
             });
         } catch (Exception e) {
             if (onComplete != null) onComplete.run();
+        }
+    }
+
+    public boolean toggleLikeQuestion(int questionId, int currentUserId, Runnable onSuccess) {
+        StudyQuestion q = questionCache.get(questionId);
+        boolean nowLiked = false;
+        if (q != null) {
+            boolean wasLiked = q.isLikedByCurrentUser();
+            nowLiked = !wasLiked;
+            q.setLikedByCurrentUser(nowLiked);
+            q.setLikesCount(Math.max(0, q.getLikesCount() + (nowLiked ? 1 : -1)));
+        }
+
+        try {
+            if (q != null) {
+                DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_questions").child(String.valueOf(questionId));
+                ref.child("likesCount").setValue(q.getLikesCount());
+            }
+
+            if (currentUserId != -1) {
+                FirebaseHelper.getInstance().getRealtimeDb().getReference("study_question_likes").child(String.valueOf(questionId)).child(String.valueOf(currentUserId))
+                        .setValue(nowLiked ? true : null)
+                        .addOnSuccessListener(aVoid -> {
+                            if (onSuccess != null) onSuccess.run();
+                        })
+                        .addOnFailureListener(e -> {
+                            if (onSuccess != null) onSuccess.run();
+                        });
+            } else {
+                if (onSuccess != null) onSuccess.run();
+            }
+        } catch (Exception e) {
+            if (onSuccess != null) onSuccess.run();
+        }
+        return nowLiked;
+    }
+
+    public void reportQuestion(int questionId, Runnable onSuccess) {
+        StudyQuestion q = questionCache.get(questionId);
+        if (q != null) {
+            q.setReported(true);
+            questionCache.remove(questionId);
+        }
+        try {
+            DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_questions").child(String.valueOf(questionId));
+            ref.child("reported").setValue(true).addOnSuccessListener(aVoid -> {
+                if (onSuccess != null) onSuccess.run();
+            }).addOnFailureListener(e -> {
+                if (onSuccess != null) onSuccess.run();
+            });
+            DatabaseReference repliesRef = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_replies").child(String.valueOf(questionId));
+            repliesRef.removeValue();
+        } catch (Exception e) {
+            if (onSuccess != null) onSuccess.run();
         }
     }
 
@@ -109,6 +202,15 @@ public class StudyHelpRepository {
                             }
                         } catch (Exception ignored) {}
                     }
+                    replies.sort((r1, r2) -> {
+                        String t1 = r1 != null && r1.getCreatedAt() != null ? r1.getCreatedAt() : "";
+                        String t2 = r2 != null && r2.getCreatedAt() != null ? r2.getCreatedAt() : "";
+                        int timeCompare = t2.compareTo(t1);
+                        if (timeCompare != 0) {
+                            return timeCompare;
+                        }
+                        return Integer.compare(r2 != null ? r2.getId() : 0, r1 != null ? r1.getId() : 0);
+                    });
                     replyCache.put(questionId, replies);
                     StudyQuestion q = questionCache.get(questionId);
                     if (q != null) {
@@ -125,7 +227,18 @@ public class StudyHelpRepository {
 
     public List<StudyReply> getReplies(int questionId) {
         List<StudyReply> list = replyCache.get(questionId);
-        return list != null ? new ArrayList<>(list) : new ArrayList<>();
+        if (list == null) return new ArrayList<>();
+        List<StudyReply> copy = new ArrayList<>(list);
+        copy.sort((r1, r2) -> {
+            String t1 = r1 != null && r1.getCreatedAt() != null ? r1.getCreatedAt() : "";
+            String t2 = r2 != null && r2.getCreatedAt() != null ? r2.getCreatedAt() : "";
+            int timeCompare = t2.compareTo(t1);
+            if (timeCompare != 0) {
+                return timeCompare;
+            }
+            return Integer.compare(r2 != null ? r2.getId() : 0, r1 != null ? r1.getId() : 0);
+        });
+        return copy;
     }
 
     public void publishReply(int questionId, int userId, String authorName, String authorAvatar, String content, String imagePath, Runnable onSuccess) {
@@ -134,7 +247,18 @@ public class StudyHelpRepository {
 
         StudyReply reply = new StudyReply(id, questionId, userId, authorName, authorAvatar, content, createdAt, imagePath);
         List<StudyReply> list = replyCache.computeIfAbsent(questionId, k -> Collections.synchronizedList(new ArrayList<>()));
-        list.add(reply);
+        synchronized (list) {
+            list.add(reply);
+            list.sort((r1, r2) -> {
+                String t1 = r1 != null && r1.getCreatedAt() != null ? r1.getCreatedAt() : "";
+                String t2 = r2 != null && r2.getCreatedAt() != null ? r2.getCreatedAt() : "";
+                int timeCompare = t2.compareTo(t1);
+                if (timeCompare != 0) {
+                    return timeCompare;
+                }
+                return Integer.compare(r2 != null ? r2.getId() : 0, r1 != null ? r1.getId() : 0);
+            });
+        }
 
         try {
             DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_replies").child(String.valueOf(questionId)).child(String.valueOf(id));
@@ -301,9 +425,21 @@ public class StudyHelpRepository {
             synchronized (list) {
                 for (StudyReply r : list) {
                     if (r.getId() == replyId) {
+                        boolean hadReaction = r.isLikedByCurrentUser() || (r.getUserReactionType() != null && !r.getUserReactionType().isEmpty());
                         r.setUserReactionType(reactionType);
-                        r.setLikedByCurrentUser(true);
-                        r.setLikesCount(Math.max(1, r.getLikesCount() + 1));
+
+                        if (reactionType != null && !reactionType.trim().isEmpty() && !"UNLIKE".equalsIgnoreCase(reactionType)) {
+                            r.setLikedByCurrentUser(true);
+                            if (!hadReaction) {
+                                r.setLikesCount(r.getLikesCount() + 1);
+                            }
+                        } else {
+                            r.setLikedByCurrentUser(false);
+                            r.setUserReactionType(null);
+                            if (hadReaction) {
+                                r.setLikesCount(Math.max(0, r.getLikesCount() - 1));
+                            }
+                        }
                         break;
                     }
                 }
@@ -318,7 +454,7 @@ public class StudyHelpRepository {
             FirebaseHelper.getInstance().getRealtimeDb().getReference("study_reply_likes")
                     .child(String.valueOf(replyId))
                     .child(String.valueOf(userId))
-                    .setValue(true);
+                    .setValue(reactionType != null && !reactionType.trim().isEmpty() && !"UNLIKE".equalsIgnoreCase(reactionType) ? true : null);
 
             StudyReply targetReply = null;
             if (list != null) {
@@ -388,5 +524,10 @@ public class StudyHelpRepository {
             if (onSuccess != null) onSuccess.run();
         }
         return nowLiked;
+    }
+
+    public static void clearCaches() {
+        questionCache.clear();
+        replyCache.clear();
     }
 }

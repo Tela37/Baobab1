@@ -9,6 +9,7 @@ import androidx.lifecycle.MutableLiveData;
 
 import com.google.firebase.auth.AuthResult;
 
+import td.teladoum.baobab.R;
 import td.teladoum.baobab.repositories.AuthRepository;
 
 /**
@@ -40,7 +41,7 @@ public class LoginViewModel extends AndroidViewModel {
 
     public void login(String email, String password) {
         if (email == null || email.trim().isEmpty() || password == null || password.trim().isEmpty()) {
-            errorMessageLiveData.setValue("Saisissez un e-mail et un mot de passe valide");
+            errorMessageLiveData.setValue(getApplication().getString(R.string.login_vm_fill_fields));
             return;
         }
 
@@ -50,7 +51,7 @@ public class LoginViewModel extends AndroidViewModel {
             if (task.isSuccessful() && task.getResult() != null) {
                 authSuccessLiveData.setValue(task.getResult());
             } else {
-                String msg = task.getException() != null ? task.getException().getMessage() : "Échec de l'authentification";
+                String msg = task.getException() != null ? task.getException().getMessage() : getApplication().getString(R.string.login_vm_auth_failure);
                 errorMessageLiveData.setValue(msg);
             }
         });
@@ -58,7 +59,7 @@ public class LoginViewModel extends AndroidViewModel {
 
     public void resetPassword(String email) {
         if (email == null || email.trim().isEmpty()) {
-            errorMessageLiveData.setValue("Veuillez saisir votre adresse e-mail");
+            errorMessageLiveData.setValue(getApplication().getString(R.string.toast_email_required));
             return;
         }
 
@@ -66,9 +67,9 @@ public class LoginViewModel extends AndroidViewModel {
         authRepository.sendPasswordResetEmail(email.trim(), task -> {
             isLoadingLiveData.setValue(false);
             if (task.isSuccessful()) {
-                errorMessageLiveData.setValue("SUCCESS: Un e-mail de réinitialisation a été envoyé");
+                errorMessageLiveData.setValue(getApplication().getString(R.string.login_vm_reset_success));
             } else {
-                String msg = task.getException() != null ? task.getException().getMessage() : "Erreur de réinitialisation";
+                String msg = task.getException() != null ? task.getException().getMessage() : getApplication().getString(R.string.login_vm_reset_error);
                 errorMessageLiveData.setValue(msg);
             }
         });

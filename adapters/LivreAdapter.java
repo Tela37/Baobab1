@@ -31,11 +31,17 @@ public class LivreAdapter extends RecyclerView.Adapter<LivreAdapter.LivreViewHol
         default void onBookLongClick(Livre livre) {}
     }
 
+    /**
+     * Constructeur de l'adaptateur pour la liste des livres de la bibliothèque.
+     */
     public LivreAdapter(List<Livre> livreList, OnBookClickListener bookClickListener) {
         this.livreList = livreList;
         this.bookClickListener = bookClickListener;
     }
 
+    /**
+     * Met à jour les données de la liste des livres et rafraîchit l'affichage.
+     */
     public void updateData(List<Livre> newList) {
         if (newList != null) {
             livreList.clear();
@@ -44,6 +50,9 @@ public class LivreAdapter extends RecyclerView.Adapter<LivreAdapter.LivreViewHol
         }
     }
 
+    /**
+     * Crée et initialise la vue pour chaque élément livre.
+     */
     @NonNull
     @Override
     public LivreViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -51,15 +60,18 @@ public class LivreAdapter extends RecyclerView.Adapter<LivreAdapter.LivreViewHol
         return new LivreViewHolder(view);
     }
 
+    /**
+     * Lie les données du livre aux vues correspondantes du ViewHolder.
+     */
     @Override
     public void onBindViewHolder(@NonNull LivreViewHolder holder, int position) {
         Livre livre = livreList.get(position);
         if (livre == null) return;
 
         holder.tvBookTitle.setText(livre.getTitre());
-        holder.tvBookAuthor.setText(livre.getAuteur() != null ? livre.getAuteur() : "Éditions Baobab");
-        holder.tvBookNiveau.setText(livre.getNiveau() != null ? livre.getNiveau() : "Général");
-        holder.tvBookMatiere.setText(livre.getMatiere() != null ? livre.getMatiere() : "Cours");
+        holder.tvBookAuthor.setText(livre.getAuteur() != null ? livre.getAuteur() : holder.itemView.getContext().getString(R.string.adapter_book_default_author));
+        holder.tvBookNiveau.setText(livre.getNiveau() != null ? livre.getNiveau() : holder.itemView.getContext().getString(R.string.adapter_book_default_level));
+        holder.tvBookMatiere.setText(livre.getMatiere() != null ? livre.getMatiere() : holder.itemView.getContext().getString(R.string.adapter_book_default_subject));
 
         if (holder.tvBookProtected != null) {
             if (!livre.isDownloadable()) {
@@ -100,6 +112,9 @@ public class LivreAdapter extends RecyclerView.Adapter<LivreAdapter.LivreViewHol
         }
     }
 
+    /**
+     * Retourne le nombre total de livres dans la liste.
+     */
     @Override
     public int getItemCount() {
         return livreList != null ? livreList.size() : 0;

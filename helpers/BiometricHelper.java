@@ -11,6 +11,7 @@ import androidx.fragment.app.FragmentActivity;
 import java.util.concurrent.Executor;
 
 import es.dmoral.toasty.Toasty;
+import td.teladoum.baobab.R;
 
 /**
  * Utilitaire facilitant l'authentification biométrique (Empreinte digitale / Face ID).
@@ -59,14 +60,14 @@ public class BiometricHelper {
                                 onFallbackToPin.run();
                             }
                         } else {
-                            Toasty.warning(activity, "Authentification biométrique annulée", Toasty.LENGTH_SHORT).show();
+                            Toasty.warning(activity, activity.getString(R.string.biometric_auth_cancelled), Toasty.LENGTH_SHORT).show();
                         }
                     }
 
                     @Override
                     public void onAuthenticationSucceeded(@NonNull BiometricPrompt.AuthenticationResult result) {
                         super.onAuthenticationSucceeded(result);
-                        Toasty.success(activity, "Déverrouillé avec succès 🔓", Toasty.LENGTH_SHORT).show();
+                        Toasty.success(activity, activity.getString(R.string.biometric_unlocked_success), Toasty.LENGTH_SHORT).show();
                         if (onSuccess != null) {
                             onSuccess.run();
                         }
@@ -75,15 +76,15 @@ public class BiometricHelper {
                     @Override
                     public void onAuthenticationFailed() {
                         super.onAuthenticationFailed();
-                        Toasty.error(activity, "Empreinte ou visage non reconnu", Toasty.LENGTH_SHORT).show();
+                        Toasty.error(activity, activity.getString(R.string.biometric_not_recognized), Toasty.LENGTH_SHORT).show();
                     }
                 }
         );
 
         BiometricPrompt.PromptInfo promptInfo = new BiometricPrompt.PromptInfo.Builder()
-                .setTitle("Déverrouillage biométrique 🔒")
-                .setSubtitle("Scannez votre empreinte digitale ou votre visage")
-                .setNegativeButtonText("Utiliser le code PIN")
+                .setTitle(activity.getString(R.string.biometric_unlock_title))
+                .setSubtitle(activity.getString(R.string.biometric_unlock_subtitle))
+                .setNegativeButtonText(activity.getString(R.string.biometric_use_pin))
                 .build();
 
         biometricPrompt.authenticate(promptInfo);

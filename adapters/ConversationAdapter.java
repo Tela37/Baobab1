@@ -1,9 +1,13 @@
 package td.teladoum.baobab.adapters;
 
+import android.animation.AnimatorSet;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.graphics.Color;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateDecelerateInterpolator;
 import android.widget.CheckBox;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -24,7 +28,8 @@ import td.teladoum.baobab.utils.ImageUtils;
 /**
  * Adaptateur RecyclerView pour l'affichage de la liste des conversations/discussions.
  * Prend en charge la mise à jour fluide (DiffUtil), le mode de sélection multiple,
- * les badges de messages non lus et les indicateurs de mode privé/épinglé (📌 🔒).
+ * les badges de messages non lus, les indicateurs de mode privé/épinglé (📌 🔒),
+ * l'indicateur de présence en ligne (🟢) et l'animation des 3 points lors de la saisie (typing).
  */
 public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapter.ViewHolder> {
 
@@ -71,11 +76,43 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
 
         ConversationItem conversation = conversationList.get(position);
 
-        String userName = conversation.getUserName() == null ? "Utilisateur" : conversation.getUserName();
-        String lastMessage = conversation.getLastMessage() == null ? "Aucun message" : conversation.getLastMessage();
+        String userName = conversation.getUserName() == null ? holder.itemView.getContext().getString(R.string.adapter_conversation_default_user) : conversation.getUserName();
+        String lastMessage = conversation.getLastMessage() == null ? holder.itemView.getContext().getString(R.string.adapter_conversation_no_message) : conversation.getLastMessage();
 
         holder.tvUserName.setText(userName);
         holder.tvLastMessage.setText(lastMessage);
+
+        if (holder.viewOnlineIndicator != null) {
+            holder.viewOnlineIndicator.setVisibility(conversation.isOnline() ? View.VISIBLE : View.GONE);
+        }
+
+        if (conversation.isTyping()) {
+            if (holder.layoutTypingIndicator != null) {
+                holder.layoutTypingIndicator.setVisibility(View.VISIBLE);
+            }
+            if (holder.tvLastMessage != null) {
+                holder.tvLastMessage.setVisibility(View.GONE);
+            }
+            startTypingAnimationForHolder(holder);
+        } else {
+            if (holder.layoutTypingIndicator != null) {
+                holder.layoutTypingIndicator.setVisibility(View.GONE);
+            }
+            if (holder.tvLastMessage != null) {
+                holder.tvLastMessage.setVisibility(View.VISIBLE);
+            }
+            stopTypingAnimationForHolder(holder);
+        }
+
+        if (holder.tvLastMessageTime != null) {
+            String timestamp = conversation.getLastMessageTime();
+            if (timestamp != null && !timestamp.trim().isEmpty() && td.teladoum.baobab.utils.TimeUtils.isWithinHours(timestamp, 24)) {
+                holder.tvLastMessageTime.setVisibility(View.VISIBLE);
+                holder.tvLastMessageTime.setText(formatTimeOnly(timestamp));
+            } else {
+                holder.tvLastMessageTime.setVisibility(View.GONE);
+            }
+        }
 
         ImageUtils.loadProfileImage(
                 holder.itemView.getContext(),
@@ -98,7 +135,7 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
                 holder.cbSelect.setChecked(isSelected);
             }
             boolean isSelected = selectedIds.contains(conversation.getConversationId());
-            holder.itemView.setBackgroundColor(isSelected ? Color.parseColor("#E3F2FD") : Color.TRANSPARENT);
+            holder.itemView.setBackgroundColor(isSelected ? androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.color_status_blue_bg) : Color.TRANSPARENT);
 
             holder.itemView.setOnClickListener(v -> toggleSelection(conversation.getConversationId()));
             holder.itemView.setOnLongClickListener(v -> {
@@ -131,6 +168,47 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
             holder.tvUnreadCount.setText(String.valueOf(conversation.getUnreadCount()));
         } else {
             holder.tvUnreadCount.setVisibility(View.GONE);
+        }
+    }
+
+    @Override
+    public void onViewRecycled(@NonNull ViewHolder holder) {
+        super.onViewRecycled(holder);
+        stopTypingAnimationForHolder(holder);
+    }
+
+    private void startTypingAnimationForHolder(ViewHolder holder) {
+        if (holder.dot1 == null || holder.dot2 == null || holder.dot3 == null) return;
+        if (holder.typingAnimatorSet != null && holder.typingAnimatorSet.isRunning()) {
+            return;
+        }
+
+        ObjectAnimator anim1 = ObjectAnimator.ofFloat(holder.dot1, "translationY", 0f, -6f, 0f);
+        anim1.setDuration(500);
+        anim1.setRepeatCount(ValueAnimator.INFINITE);
+        anim1.setInterpolator(new AccelerateDecelerateInterpolator());
+
+        ObjectAnimator anim2 = ObjectAnimator.ofFloat(holder.dot2, "translationY", 0f, -6f, 0f);
+        anim2.setDuration(500);
+        anim2.setStartDelay(125);
+        anim2.setRepeatCount(ValueAnimator.INFINITE);
+        anim2.setInterpolator(new AccelerateDecelerateInterpolator());
+
+        ObjectAnimator anim3 = ObjectAnimator.ofFloat(holder.dot3, "translationY", 0f, -6f, 0f);
+        anim3.setDuration(500);
+        anim3.setStartDelay(250);
+        anim3.setRepeatCount(ValueAnimator.INFINITE);
+        anim3.setInterpolator(new AccelerateDecelerateInterpolator());
+
+        holder.typingAnimatorSet = new AnimatorSet();
+        holder.typingAnimatorSet.playTogether(anim1, anim2, anim3);
+        holder.typingAnimatorSet.start();
+    }
+
+    private void stopTypingAnimationForHolder(ViewHolder holder) {
+        if (holder.typingAnimatorSet != null) {
+            holder.typingAnimatorSet.cancel();
+            holder.typingAnimatorSet = null;
         }
     }
 
@@ -186,6 +264,8 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
             return oldItem.getUnreadCount() == newItem.getUnreadCount()
                     && oldItem.isPrivate() == newItem.isPrivate()
                     && oldItem.isPinned() == newItem.isPinned()
+                    && oldItem.isOnline() == newItem.isOnline()
+                    && oldItem.isTyping() == newItem.isTyping()
                     && java.util.Objects.equals(oldItem.getLastMessage(), newItem.getLastMessage())
                     && java.util.Objects.equals(oldItem.getUserName(), newItem.getUserName());
         }
@@ -271,10 +351,28 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         return conversationList.get(position);
     }
 
+    private String formatTimeOnly(String dateTime) {
+        try {
+            if (dateTime == null || dateTime.trim().isEmpty()) return "";
+            java.text.SimpleDateFormat sdf = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.getDefault());
+            java.util.Date d = sdf.parse(dateTime);
+            if (d == null) return "";
+            java.text.SimpleDateFormat out = new java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault());
+            return out.format(d);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     public static class ViewHolder extends RecyclerView.ViewHolder {
         final ImageView imgProfile;
+        final View viewOnlineIndicator;
         final TextView tvUserName;
         final TextView tvLastMessage;
+        final View layoutTypingIndicator;
+        final View dot1, dot2, dot3;
+        AnimatorSet typingAnimatorSet;
+        TextView tvLastMessageTime;
         TextView tvUnreadCount;
         TextView tvPinStatus;
         TextView tvLockStatus;
@@ -283,8 +381,14 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         public ViewHolder(@NonNull View itemView) {
             super(itemView);
             imgProfile = itemView.findViewById(R.id.imgProfile);
+            viewOnlineIndicator = itemView.findViewById(R.id.viewOnlineIndicator);
             tvUserName = itemView.findViewById(R.id.tvUserName);
             tvLastMessage = itemView.findViewById(R.id.tvLastMessage);
+            layoutTypingIndicator = itemView.findViewById(R.id.layoutTypingIndicator);
+            dot1 = itemView.findViewById(R.id.dot1);
+            dot2 = itemView.findViewById(R.id.dot2);
+            dot3 = itemView.findViewById(R.id.dot3);
+            tvLastMessageTime = itemView.findViewById(R.id.tvLastMessageTime);
             tvUnreadCount = itemView.findViewById(R.id.tvUnreadCount);
             tvPinStatus = itemView.findViewById(R.id.tvPinStatus);
             tvLockStatus = itemView.findViewById(R.id.tvLockStatus);
@@ -304,4 +408,3 @@ public class ConversationAdapter extends RecyclerView.Adapter<ConversationAdapte
         void onSelectionChanged(int count);
     }
 }
-

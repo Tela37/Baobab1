@@ -8,6 +8,7 @@ public class MarketplaceItem {
 
     private int id;
     private int userId;
+    private String sellerFirebaseUid;
     private String sellerName;
     private String sellerPhone;
     private String title;
@@ -173,5 +174,41 @@ public class MarketplaceItem {
 
     public void setViewsCount(int viewsCount) {
         this.viewsCount = viewsCount;
+    }
+
+    public String getSellerFirebaseUid() {
+        return sellerFirebaseUid;
+    }
+
+    public void setSellerFirebaseUid(String sellerFirebaseUid) {
+        this.sellerFirebaseUid = sellerFirebaseUid;
+    }
+
+    @com.google.firebase.database.Exclude
+    public java.util.List<String> getImageList() {
+        java.util.List<String> list = new java.util.ArrayList<>();
+        if (imagePath != null && !imagePath.trim().isEmpty()) {
+            if (imagePath.contains("||")) {
+                String[] parts = imagePath.split("\\|\\|");
+                for (String p : parts) {
+                    if (p != null && !p.trim().isEmpty() && !p.trim().equalsIgnoreCase("null")) {
+                        list.add(p.trim());
+                    }
+                }
+            } else if (imagePath.contains(",")) {
+                String[] parts = imagePath.split(",");
+                for (String p : parts) {
+                    if (p != null && !p.trim().isEmpty() && !p.trim().equalsIgnoreCase("null")) {
+                        list.add(p.trim());
+                    }
+                }
+            } else {
+                String trimmed = imagePath.trim();
+                if (!trimmed.isEmpty() && !trimmed.equalsIgnoreCase("null")) {
+                    list.add(trimmed);
+                }
+            }
+        }
+        return list;
     }
 }

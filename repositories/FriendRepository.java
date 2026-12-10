@@ -26,6 +26,7 @@ import td.teladoum.baobab.utils.TimeUtils;
 public class FriendRepository {
 
     private static com.google.firebase.database.ValueEventListener liveFriendRequestsListener;
+    private static com.google.firebase.database.ValueEventListener liveFriendsListener;
 
     public static class FriendRequestItem {
         public int requestId;
@@ -129,6 +130,40 @@ public class FriendRepository {
         if (contextStatic != null) {
             loadCachedFriendData(contextStatic);
         }
+        if (liveFriendsListener == null) {
+            liveFriendsListener = new com.google.firebase.database.ValueEventListener() {
+                @Override
+                public void onDataChange(@NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                    friendsMap.clear();
+                    for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
+                        String key = snap.getKey();
+                        if (key != null && Boolean.TRUE.equals(snap.getValue(Boolean.class))) {
+                            friendsMap.put(key, true);
+                        }
+                    }
+                    if (contextStatic != null) {
+                        saveCachedFriendData(contextStatic);
+                    }
+                    if (onComplete != null) {
+                        onComplete.run();
+                    }
+                }
+
+                @Override
+                public void onCancelled(@NonNull com.google.firebase.database.DatabaseError error) {
+                    if (onComplete != null) {
+                        onComplete.run();
+                    }
+                }
+            };
+            FirebaseHelper.getInstance().getRealtimeDb().getReference("friends")
+                    .addValueEventListener(liveFriendsListener);
+        } else {
+            if (onComplete != null) {
+                onComplete.run();
+            }
+        }
+
         if (liveFriendRequestsListener == null) {
             liveFriendRequestsListener = new com.google.firebase.database.ValueEventListener() {
                 @Override
@@ -246,6 +281,7 @@ public class FriendRepository {
         int u2 = Math.max(senderId, receiverId);
         friendsMap.put(u1 + "_" + u2, true);
         saveCachedFriendData(contextStatic);
+        FirebaseHelper.getInstance().syncFriendToRealtimeDb(senderId, receiverId, true);
 
         if (senderId != receiverId) {
             notificationRepository.addNotification(senderId, receiverId, "FRIEND_ACCEPT", "USER", senderId, userRepository.getUserName(receiverId) + " a accepté votre demande d'ami.");
@@ -277,6 +313,7 @@ public class FriendRepository {
         int u2 = Math.max(userId1, userId2);
         friendsMap.remove(u1 + "_" + u2);
         saveCachedFriendData(contextStatic);
+        FirebaseHelper.getInstance().syncFriendToRealtimeDb(userId1, userId2, false);
         return true;
     }
 
@@ -314,17 +351,24 @@ public class FriendRepository {
                     continue;
                 }
 
-                boolean requestSent = false;
+                // Exclure les utilisateurs bloqués (par l'utilisateur ou ayant bloqué l'utilisateur)
+                if (userRepository.isUserBlocked(currentUserId, u.getId()) || userRepository.isUserBlocked(u.getId(), currentUserId)) {
+                    continue;
+                }
+
+                // Exclure les utilisateurs ayant une demande d'ami en attente (envoyée ou reçue)
+                boolean requestPending = false;
                 synchronized (pendingRequestsCache) {
                     for (FriendRequestItem req : pendingRequestsCache) {
-                        if (req.senderId == currentUserId && req.receiverId == u.getId()) {
-                            requestSent = true;
+                        if ((req.senderId == currentUserId && req.receiverId == u.getId()) ||
+                            (req.senderId == u.getId() && req.receiverId == currentUserId)) {
+                            requestPending = true;
                             break;
                         }
                     }
                 }
 
-                if (requestSent) {
+                if (requestPending) {
                     continue;
                 }
 
@@ -374,6 +418,11 @@ public class FriendRepository {
             return true;
         }
         return false;
+    }
+
+    public static void clearCaches() {
+        pendingRequestsCache.clear();
+        friendsMap.clear();
     }
 }
 

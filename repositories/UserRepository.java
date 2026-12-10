@@ -4,6 +4,9 @@ import android.content.Context;
 import android.content.SharedPreferences;
 
 import com.google.firebase.database.DataSnapshot;
+import com.google.firebase.database.DatabaseError;
+import com.google.firebase.database.DatabaseReference;
+import com.google.firebase.database.ValueEventListener;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -14,8 +17,10 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 
-import td.teladoum.baobab.db.AppDatabase;
-import td.teladoum.baobab.db.entities.UserEntity;
+import javax.inject.Inject;
+import javax.inject.Singleton;
+import dagger.hilt.android.qualifiers.ApplicationContext;
+
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.User;
 import td.teladoum.baobab.utils.PasswordUtils;
@@ -24,13 +29,15 @@ import td.teladoum.baobab.utils.PasswordUtils;
 /**
  * Repository 100% Cloud-Native pour la gestion des utilisateurs via Firebase Auth, Firestore et Realtime Database.
  */
+@Singleton
 public class UserRepository {
 
     private static final Map<String, User> userCache = new ConcurrentHashMap<>();
     private static final Map<Integer, User> userIdCache = new ConcurrentHashMap<>();
     private static Context contextStatic;
 
-    public UserRepository(Context context) {
+    @Inject
+    public UserRepository(@ApplicationContext Context context) {
         if (context != null) {
             contextStatic = context.getApplicationContext();
         }
@@ -43,6 +50,10 @@ public class UserRepository {
     }
 
     public static void cacheUser(User user) {
+        cacheUser(user, true);
+    }
+
+    public static void cacheUser(User user, boolean isSynced) {
         if (user == null) return;
         if (user.isAdmin() || superAdminsSet.contains(user.getId())) {
             user.setVerified(true);
@@ -61,18 +72,6 @@ public class UserRepository {
         }
         if (user.getEmail() != null) userCache.put(user.getEmail().toLowerCase(), user);
         if (user.getId() > 0) userIdCache.put(user.getId(), user);
-
-        if (contextStatic != null) {
-            new Thread(() -> {
-                try {
-                    AppDatabase db = AppDatabase.getInstance(contextStatic);
-                    if (db != null) {
-                        UserEntity entity = UserEntity.fromModel(user);
-                        if (entity != null) db.userDao().insertUser(entity);
-                    }
-                } catch (Exception ignored) {}
-            }).start();
-        }
     }
 
     private static volatile int cachedPrimarySuperAdminId = -1;
@@ -80,7 +79,7 @@ public class UserRepository {
 
     public void syncSuperAdminIdFromCloud(Runnable onComplete) {
         FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admin_id")
-                .addValueEventListener(new com.google.firebase.database.ValueEventListener() {
+                .addValueEventListener(new ValueEventListener() {
                     @Override
                     public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
                         Integer val = snapshot.getValue(Integer.class);
@@ -92,13 +91,13 @@ public class UserRepository {
                     }
 
                     @Override
-                    public void onCancelled(@androidx.annotation.NonNull com.google.firebase.database.DatabaseError error) {
+                    public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {
                         if (onComplete != null) onComplete.run();
                     }
                 });
 
         FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admins")
-                .addValueEventListener(new com.google.firebase.database.ValueEventListener() {
+                .addValueEventListener(new ValueEventListener() {
                     @Override
                     public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
                         for (DataSnapshot snap : snapshot.getChildren()) {
@@ -117,32 +116,106 @@ public class UserRepository {
                     }
 
                     @Override
-                    public void onCancelled(@androidx.annotation.NonNull com.google.firebase.database.DatabaseError error) {}
+                    public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {}
                 });
+    }
+
+    private static volatile int cachedFounderId = -1;
+
+    public void syncFounderIdFromCloud(Runnable onComplete) {
+        FirebaseHelper.getInstance().getRealtimeDb().getReference("founder_id")
+                .addValueEventListener(new ValueEventListener() {
+                    @Override
+                    public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
+                        Integer val = snapshot.getValue(Integer.class);
+                        if (val != null && val > 0) {
+                            cachedFounderId = val;
+                        }
+                        if (onComplete != null) onComplete.run();
+                    }
+
+                    @Override
+                    public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {
+                        if (onComplete != null) onComplete.run();
+                    }
+                });
+    }
+
+    public boolean isFondateur(int userId) {
+        if (userId <= 0) return false;
+        if (userId == 1 || userId == cachedFounderId) return true;
+        User user = getUserById(userId);
+        return user != null && user.isFondateur();
     }
 
     private void checkAndInitializeSuperAdmin(User user) {
         if (user == null) return;
-        FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admin_id")
-                .get().addOnCompleteListener(task -> {
-                    if (task.isSuccessful() && task.getResult() != null) {
-                        Integer existingSuperAdmin = task.getResult().getValue(Integer.class);
-                        if (existingSuperAdmin == null || existingSuperAdmin <= 0) {
-                            FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admin_id").setValue(user.getId());
-                            FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admins")
-                                    .child(String.valueOf(user.getId())).setValue(true);
-                            cachedPrimarySuperAdminId = user.getId();
-                            superAdminsSet.add(user.getId());
-                            user.setAdmin(true);
-                            cacheUser(user);
-                            FirebaseHelper.getInstance().syncUserProfileToFirestore(user);
-                            FirebaseHelper.getInstance().syncUserToRealtimeDb(user);
-                        } else {
-                            cachedPrimarySuperAdminId = existingSuperAdmin;
-                            superAdminsSet.add(existingSuperAdmin);
-                        }
+        DatabaseReference superAdminRef = FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admin_id");
+        DatabaseReference founderRef = FirebaseHelper.getInstance().getRealtimeDb().getReference("founder_id");
+
+        superAdminRef.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
+                Integer existingSuperAdmin = snapshot.getValue(Integer.class);
+                boolean needsSync = false;
+                if (existingSuperAdmin == null || existingSuperAdmin <= 0) {
+                    superAdminRef.setValue(user.getId());
+                    FirebaseHelper.getInstance().getRealtimeDb().getReference("super_admins")
+                            .child(String.valueOf(user.getId())).setValue(true);
+                    cachedPrimarySuperAdminId = user.getId();
+                    superAdminsSet.add(user.getId());
+                    if (!user.isAdmin()) {
+                        user.setAdmin(true);
+                        needsSync = true;
                     }
-                });
+                } else {
+                    cachedPrimarySuperAdminId = existingSuperAdmin;
+                    superAdminsSet.add(existingSuperAdmin);
+                    if (existingSuperAdmin == user.getId() && !user.isAdmin()) {
+                        user.setAdmin(true);
+                        needsSync = true;
+                    }
+                }
+                if (needsSync) {
+                    cacheUser(user);
+                    FirebaseHelper.getInstance().syncUserProfileToFirestore(user);
+                    FirebaseHelper.getInstance().syncUserToRealtimeDb(user);
+                }
+            }
+
+            @Override
+            public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {}
+        });
+
+        founderRef.addListenerForSingleValueEvent(new ValueEventListener() {
+            @Override
+            public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
+                Integer existingFounder = snapshot.getValue(Integer.class);
+                boolean needsSync = false;
+                if (existingFounder == null || existingFounder <= 0) {
+                    cachedFounderId = user.getId();
+                    founderRef.setValue(user.getId());
+                    if (!user.isFondateur()) {
+                        user.setFondateur(true);
+                        needsSync = true;
+                    }
+                } else {
+                    cachedFounderId = existingFounder;
+                    if (existingFounder == user.getId() && !user.isFondateur()) {
+                        user.setFondateur(true);
+                        needsSync = true;
+                    }
+                }
+                if (needsSync) {
+                    cacheUser(user);
+                    FirebaseHelper.getInstance().syncUserProfileToFirestore(user);
+                    FirebaseHelper.getInstance().syncUserToRealtimeDb(user);
+                }
+            }
+
+            @Override
+            public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {}
+        });
     }
 
     public boolean insertUser(String name, String phone, String email, String password) {
@@ -349,26 +422,6 @@ public class UserRepository {
             }
             return cached;
         }
-        Context ctx = contextStatic;
-        if (ctx != null) {
-            try {
-                AppDatabase db = AppDatabase.getInstance(ctx);
-                if (db != null) {
-                    UserEntity entity = db.userDao().getUserById(userId);
-                    if (entity != null) {
-                        User model = entity.toModel();
-                        if (model != null) {
-                            if (model.isAdmin() || superAdminsSet.contains(model.getId())) {
-                                model.setVerified(true);
-                            }
-                            userIdCache.put(userId, model);
-                            if (model.getEmail() != null) userCache.put(model.getEmail().toLowerCase(), model);
-                            return model;
-                        }
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
         return null;
     }
 
@@ -512,6 +565,18 @@ public class UserRepository {
         return false;
     }
 
+    public boolean updateUserBadge(int userId, String badge) {
+        User user = getUserById(userId);
+        if (user != null) {
+            user.setBadge(badge);
+            cacheUser(user);
+            FirebaseHelper.getInstance().syncUserProfileToFirestore(user);
+            FirebaseHelper.getInstance().syncUserToRealtimeDb(user);
+            return true;
+        }
+        return false;
+    }
+
     public boolean updateUserPrivacy(int userId, boolean hideEmail, boolean hideDob, boolean hideLocation) {
         User user = getUserById(userId);
         if (user != null) {
@@ -549,7 +614,37 @@ public class UserRepository {
         return true;
     }
 
+    public boolean scheduleAccountDeletion(int userId) {
+        User user = getUserById(userId);
+        if (user != null) {
+            user.setScheduledForDeletion(true);
+            user.setDeletionScheduledAt(System.currentTimeMillis() + (30L * 24 * 60 * 60 * 1000L));
+            cacheUser(user);
+            FirebaseHelper.getInstance().syncUserProfileToFirestore(user);
+            FirebaseHelper.getInstance().syncUserToRealtimeDb(user);
+            return true;
+        }
+        return false;
+    }
+
+    public boolean cancelAccountDeletion(int userId) {
+        User user = getUserById(userId);
+        if (user != null) {
+            user.setScheduledForDeletion(false);
+            user.setDeletionScheduledAt(0);
+            cacheUser(user);
+            FirebaseHelper.getInstance().syncUserProfileToFirestore(user);
+            FirebaseHelper.getInstance().syncUserToRealtimeDb(user);
+            return true;
+        }
+        return false;
+    }
+
+    private static void loadUsersFromRoomIfNeeded() {
+    }
+
     public List<User> getAllUsers() {
+        loadUsersFromRoomIfNeeded();
         return new ArrayList<>(userIdCache.values());
     }
 
@@ -706,26 +801,89 @@ public class UserRepository {
         return false;
     }
 
+    private static final String PREF_BLOCKED_USERS = "baobab_blocked_users_pref";
+
     public int getBlockedCount(int userId) {
-        return 0;
+        List<Integer> blockedIds = getBlockedUserIds(userId);
+        return blockedIds != null ? blockedIds.size() : 0;
     }
 
     public boolean blockUser(int blockerId, int blockedId) {
-        if (blockerId == blockedId) return false;
-        FirebaseHelper.getInstance().syncBlockToRealtimeDb(blockerId, blockedId);
-        return true;
+        if (blockerId == blockedId || contextStatic == null) return false;
+        try {
+            SharedPreferences prefs = contextStatic.getSharedPreferences(PREF_BLOCKED_USERS, Context.MODE_PRIVATE);
+            String key = "blocked_" + blockerId;
+            String json = prefs.getString(key, "[]");
+            JSONArray array = new JSONArray(json);
+            
+            boolean exists = false;
+            for (int i = 0; i < array.length(); i++) {
+                if (array.getInt(i) == blockedId) {
+                    exists = true;
+                    break;
+                }
+            }
+            if (!exists) {
+                array.put(blockedId);
+                prefs.edit().putString(key, array.toString()).apply();
+            }
+            FirebaseHelper.getInstance().syncBlockToRealtimeDb(blockerId, blockedId);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public boolean unblockUser(int blockerId, int blockedId) {
-        return true;
+        if (blockerId == blockedId || contextStatic == null) return false;
+        try {
+            SharedPreferences prefs = contextStatic.getSharedPreferences(PREF_BLOCKED_USERS, Context.MODE_PRIVATE);
+            String key = "blocked_" + blockerId;
+            String json = prefs.getString(key, "[]");
+            JSONArray array = new JSONArray(json);
+            JSONArray newArray = new JSONArray();
+            for (int i = 0; i < array.length(); i++) {
+                int id = array.getInt(i);
+                if (id != blockedId) {
+                    newArray.put(id);
+                }
+            }
+            prefs.edit().putString(key, newArray.toString()).apply();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public boolean isUserBlocked(int blockerId, int blockedId) {
+        if (blockerId == blockedId || contextStatic == null) return false;
+        try {
+            SharedPreferences prefs = contextStatic.getSharedPreferences(PREF_BLOCKED_USERS, Context.MODE_PRIVATE);
+            String key = "blocked_" + blockerId;
+            String json = prefs.getString(key, "[]");
+            JSONArray array = new JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                if (array.getInt(i) == blockedId) {
+                    return true;
+                }
+            }
+        } catch (Exception ignored) {}
         return false;
     }
 
     public List<Integer> getBlockedUserIds(int blockerId) {
-        return new ArrayList<>();
+        List<Integer> list = new ArrayList<>();
+        if (contextStatic == null) return list;
+        try {
+            SharedPreferences prefs = contextStatic.getSharedPreferences(PREF_BLOCKED_USERS, Context.MODE_PRIVATE);
+            String key = "blocked_" + blockerId;
+            String json = prefs.getString(key, "[]");
+            JSONArray array = new JSONArray(json);
+            for (int i = 0; i < array.length(); i++) {
+                list.add(array.getInt(i));
+            }
+        } catch (Exception ignored) {}
+        return list;
     }
 
     private static final String PREF_USER_BADGES = "baobab_user_badges_pref";
@@ -785,6 +943,7 @@ public class UserRepository {
     }
 
     public List<User> getAllUsersExcept(int currentUserId) {
+        loadUsersFromRoomIfNeeded();
         List<User> result = new ArrayList<>();
         for (User user : userIdCache.values()) {
             if (user.getId() != currentUserId) {
@@ -798,12 +957,12 @@ public class UserRepository {
         void onPresenceChanged(boolean isOnline, String lastSeen);
     }
 
-    public com.google.firebase.database.ValueEventListener listenToUserPresence(int userId, OnUserPresenceListener listener) {
+    public ValueEventListener listenToUserPresence(int userId, OnUserPresenceListener listener) {
         if (userId <= 0 || listener == null) return null;
-        com.google.firebase.database.DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb()
+        DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb()
                 .getReference("users").child(String.valueOf(userId));
 
-        com.google.firebase.database.ValueEventListener valueEventListener = new com.google.firebase.database.ValueEventListener() {
+        ValueEventListener valueEventListener = new ValueEventListener() {
             @Override
             public void onDataChange(@androidx.annotation.NonNull DataSnapshot snapshot) {
                 if (snapshot.exists()) {
@@ -826,7 +985,7 @@ public class UserRepository {
             }
 
             @Override
-            public void onCancelled(@androidx.annotation.NonNull com.google.firebase.database.DatabaseError error) {}
+            public void onCancelled(@androidx.annotation.NonNull DatabaseError error) {}
         };
 
         ref.addValueEventListener(valueEventListener);
@@ -905,9 +1064,15 @@ public class UserRepository {
         user.setBio(doc.getString("bio"));
         Boolean isAdmin = doc.getBoolean("is_admin");
         if (isAdmin != null) user.setAdmin(isAdmin);
+        Boolean isSuperAdmin = doc.getBoolean("is_super_admin");
+        if (isSuperAdmin == null) isSuperAdmin = doc.getBoolean("isSuperAdmin");
+        if (isSuperAdmin != null) user.setSuperAdmin(isSuperAdmin);
         Boolean isVerified = doc.getBoolean("is_verified");
         if (isVerified == null) isVerified = doc.getBoolean("isVerified");
         if (isVerified != null) user.setVerified(isVerified);
+        Boolean isFondateur = doc.getBoolean("is_fondateur");
+        if (isFondateur == null) isFondateur = doc.getBoolean("isFondateur");
+        if (isFondateur != null) user.setFondateur(isFondateur);
 
         cacheUser(user);
     }
@@ -959,6 +1124,15 @@ public class UserRepository {
                 if (onFailure != null) onFailure.run();
             }
         });
+    }
+
+    public int getActiveRewardedInterstitialBadgesCount(int userId) {
+        return getActiveRewardBadgesCount(userId);
+    }
+
+    public static void clearCaches() {
+        if (userIdCache != null) userIdCache.clear();
+        if (userCache != null) userCache.clear();
     }
 }
 

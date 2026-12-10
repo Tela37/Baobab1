@@ -2,13 +2,13 @@ package td.teladoum.baobab.di;
 
 import android.content.Context;
 
+import javax.inject.Singleton;
+
 import dagger.Module;
 import dagger.Provides;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
-import javax.inject.Singleton;
-import td.teladoum.baobab.db.AppDatabase;
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.repositories.MarketplaceRepository;
 import td.teladoum.baobab.repositories.UserRepository;
@@ -17,12 +17,6 @@ import td.teladoum.baobab.utils.SessionManager;
 @Module
 @InstallIn(SingletonComponent.class)
 public class AppModule {
-
-    @Provides
-    @Singleton
-    public AppDatabase provideAppDatabase(@ApplicationContext Context context) {
-        return AppDatabase.getInstance(context);
-    }
 
     @Provides
     @Singleton

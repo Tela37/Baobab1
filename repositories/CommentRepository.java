@@ -64,6 +64,9 @@ public class CommentRepository {
         return list != null ? list.size() : 0;
     }
 
+    /**
+     * Récupère la liste des commentaires pour un post donné.
+     */
     public List<Comment> getCommentsForPost(int postId, int currentUserId) {
         List<Comment> list = commentsCache.get(postId);
         if (list == null || list.isEmpty()) {
@@ -78,15 +81,33 @@ public class CommentRepository {
         }
         if (list == null) return new ArrayList<>();
         List<Comment> result = new ArrayList<>();
+        UserRepository uRepo = new UserRepository(context != null ? context : contextStatic);
+        User currentUser = uRepo.getUserById(currentUserId);
+        boolean isAdmin = currentUser != null && (currentUser.isAdmin() || uRepo.isSuperAdmin(currentUserId));
+
         synchronized (list) {
             for (Comment c : list) {
                 enrichCommentAuthor(c);
-                result.add(c);
+                if (c.getReportCount() <= 5 || c.getUserId() == currentUserId || isAdmin) {
+                    result.add(c);
+                }
             }
         }
+        result.sort((c1, c2) -> {
+            String t1 = c1 != null && c1.getCreatedAt() != null ? c1.getCreatedAt() : "";
+            String t2 = c2 != null && c2.getCreatedAt() != null ? c2.getCreatedAt() : "";
+            int cmp = t2.compareTo(t1);
+            if (cmp != 0) return cmp;
+            int id1 = c1 != null ? c1.getId() : 0;
+            int id2 = c2 != null ? c2.getId() : 0;
+            return Integer.compare(id2, id1);
+        });
         return result;
     }
 
+    /**
+     * Charge et synchronise les commentaires depuis Firebase Realtime Database.
+     */
     public void loadCommentsFromCloud(int postId, Runnable onComplete) {
         Context ctx = context != null ? context : contextStatic;
         com.google.firebase.database.DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("post_comments").child(String.valueOf(postId));
@@ -120,6 +141,15 @@ public class CommentRepository {
                             fetched.add(comment);
                         }
                     }
+                    fetched.sort((c1, c2) -> {
+                        String t1 = c1 != null && c1.getCreatedAt() != null ? c1.getCreatedAt() : "";
+                        String t2 = c2 != null && c2.getCreatedAt() != null ? c2.getCreatedAt() : "";
+                        int cmp = t2.compareTo(t1);
+                        if (cmp != 0) return cmp;
+                        int id1 = c1 != null ? c1.getId() : 0;
+                        int id2 = c2 != null ? c2.getId() : 0;
+                        return Integer.compare(id2, id1);
+                    });
                     if (!fetched.isEmpty()) {
                         commentsCache.put(postId, fetched);
                         if (ctx != null) {
@@ -148,27 +178,7 @@ public class CommentRepository {
     }
 
     public static void saveCachedComments(Context context, int postId, List<Comment> comments) {
-        saveCachedComments(context, postId, comments, true);
-    }
-
-    public static void saveCachedComments(Context context, int postId, List<Comment> comments, boolean isSynced) {
         if (context == null) return;
-        new Thread(() -> {
-            try {
-                td.teladoum.baobab.db.AppDatabase db = td.teladoum.baobab.db.AppDatabase.getInstance(context);
-                if (db != null && comments != null) {
-                    List<td.teladoum.baobab.db.entities.CommentEntity> entities = new ArrayList<>();
-                    synchronized (comments) {
-                        for (Comment c : comments) {
-                            td.teladoum.baobab.db.entities.CommentEntity entity = td.teladoum.baobab.db.entities.CommentEntity.fromModel(c, isSynced);
-                            if (entity != null) entities.add(entity);
-                        }
-                    }
-                    db.commentDao().insertComments(entities);
-                }
-            } catch (Exception ignored) {}
-        }).start();
-
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREF_CACHED_COMMENTS, Context.MODE_PRIVATE);
             JSONArray array = new JSONArray();
@@ -186,25 +196,12 @@ public class CommentRepository {
         } catch (Exception ignored) {}
     }
 
+    /**
+     * Récupère les commentaires depuis le cache local.
+     */
     public static List<Comment> getCachedComments(Context context, int postId) {
         List<Comment> list = Collections.synchronizedList(new ArrayList<>());
         if (context == null) return list;
-        try {
-            td.teladoum.baobab.db.AppDatabase db = td.teladoum.baobab.db.AppDatabase.getInstance(context);
-            if (db != null) {
-                List<td.teladoum.baobab.db.entities.CommentEntity> entities = db.commentDao().getCommentsForPost(postId);
-                if (entities != null && !entities.isEmpty()) {
-                    for (td.teladoum.baobab.db.entities.CommentEntity entity : entities) {
-                        Comment c = entity.toModel();
-                        if (c != null) {
-                            list.add(c);
-                        }
-                    }
-                    return list;
-                }
-            }
-        } catch (Exception ignored) {}
-
         try {
             SharedPreferences prefs = context.getSharedPreferences(PREF_CACHED_COMMENTS, Context.MODE_PRIVATE);
             String jsonStr = prefs.getString("comments_post_" + postId, "[]");
@@ -310,25 +307,13 @@ public class CommentRepository {
         list.add(commentObj);
 
         Context ctx = context != null ? context : contextStatic;
-        boolean synced = false;
-        if (PostRepository.isNetworkAvailable(ctx)) {
-            try {
-                FirebaseHelper.getInstance().syncCommentToRealtimeDb(postId, commentObj);
-                synced = true;
-            } catch (Exception e) {
-                synced = false;
-                td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(ctx);
-            }
-        } else {
-            synced = false;
-            td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(ctx);
-        }
-
         if (ctx != null) {
-            saveCachedComments(ctx, postId, list, synced);
+            saveCachedComments(ctx, postId, list);
         }
 
         PostRepository.incrementPostCommentsCount(postId);
+
+        FirebaseHelper.getInstance().syncCommentToRealtimeDb(postId, commentObj);
 
         String snippet = (content != null && !content.trim().isEmpty()) ? (content.length() > 35 ? content.substring(0, 35) + "..." : content) : "Image partagée";
         notificationRepository.addNotification(currentUserId, currentUserId, "POST_COMMENT", "POST", postId, "Un commentaire a été ajouté : \"" + snippet + "\"");
@@ -407,6 +392,20 @@ public class CommentRepository {
 
     public boolean reportComment(int commentId, int currentUserId) {
         try {
+            for (Map.Entry<Integer, List<Comment>> entry : commentsCache.entrySet()) {
+                synchronized (entry.getValue()) {
+                    for (Comment c : entry.getValue()) {
+                        if (c.getId() == commentId) {
+                            c.setReportCount(c.getReportCount() + 1);
+                            Context ctx = context != null ? context : contextStatic;
+                            if (ctx != null) {
+                                saveCachedComments(ctx, entry.getKey(), entry.getValue());
+                            }
+                            break;
+                        }
+                    }
+                }
+            }
             FirebaseHelper.getInstance().getRealtimeDb().getReference("comment_reports")
                     .child(String.valueOf(commentId))
                     .child(String.valueOf(currentUserId))
@@ -415,5 +414,13 @@ public class CommentRepository {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * Efface tous les caches mémoire des commentaires.
+     */
+    public static void clearCaches() {
+        commentsCache.clear();
+        commentListenersMap.clear();
     }
 }

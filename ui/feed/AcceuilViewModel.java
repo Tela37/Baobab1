@@ -11,7 +11,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import td.teladoum.baobab.models.Post;
-import td.teladoum.baobab.models.User;
 import td.teladoum.baobab.models.UserStoryGroup;
 import td.teladoum.baobab.repositories.NotificationRepository;
 import td.teladoum.baobab.repositories.PostRepository;

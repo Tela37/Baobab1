@@ -19,6 +19,7 @@ public class User {
     private String password;
     private String profileImage;
     private String coverImage;
+    private String firebaseUid;
     private String dob;
     private String neighborhood;
     private String city;
@@ -36,10 +37,14 @@ public class User {
     private String suspensionReason;
 
     private boolean isAdmin;
+    private boolean isSuperAdmin;
     private boolean isVerified;
-    private boolean isCertified;
+    private boolean isPhoneVerified;
+    private boolean isFondateur;
     private String bio;
-    private String firebaseUid;
+    private String badge;
+    private boolean scheduledForDeletion;
+    private long deletionScheduledAt;
 
     public User() {
     }
@@ -316,29 +321,58 @@ public class User {
     }
 
     public boolean isAdmin() {
+        if (isFondateur || isSuperAdmin || id == 1) return true;
         return isAdmin;
     }
 
     public void setAdmin(boolean admin) {
         isAdmin = admin;
+        if (admin) {
+            isVerified = true;
+        }
+    }
+
+    public boolean isSuperAdmin() {
+        if (isFondateur || id == 1) return true;
+        return isSuperAdmin;
+    }
+
+    public void setSuperAdmin(boolean superAdmin) {
+        isSuperAdmin = superAdmin;
+        if (superAdmin) {
+            isAdmin = true;
+            isVerified = true;
+        }
     }
 
     public boolean isVerified() {
-        return isVerified || isCertified;
+        if (isFondateur || isSuperAdmin || isAdmin || id == 1) return true;
+        return isVerified;
     }
 
     public void setVerified(boolean verified) {
         isVerified = verified;
-        isCertified = verified;
     }
 
-    public boolean isCertified() {
-        return isVerified || isCertified;
+    public boolean isFondateur() {
+        return isFondateur;
     }
 
-    public void setCertified(boolean certified) {
-        isCertified = certified;
-        isVerified = certified;
+    public void setFondateur(boolean fondateur) {
+        isFondateur = fondateur;
+        if (fondateur) {
+            isSuperAdmin = true;
+            isAdmin = true;
+            isVerified = true;
+        }
+    }
+
+    public boolean isPhoneVerified() {
+        return isPhoneVerified;
+    }
+
+    public void setPhoneVerified(boolean phoneVerified) {
+        isPhoneVerified = phoneVerified;
     }
 
     public String getBio() {
@@ -363,6 +397,30 @@ public class User {
 
     public void setFirebaseUid(String firebaseUid) {
         this.firebaseUid = firebaseUid;
+    }
+
+    public String getBadge() {
+        return badge;
+    }
+
+    public void setBadge(String badge) {
+        this.badge = badge;
+    }
+
+    public boolean isScheduledForDeletion() {
+        return scheduledForDeletion;
+    }
+
+    public void setScheduledForDeletion(boolean scheduledForDeletion) {
+        this.scheduledForDeletion = scheduledForDeletion;
+    }
+
+    public long getDeletionScheduledAt() {
+        return deletionScheduledAt;
+    }
+
+    public void setDeletionScheduledAt(long deletionScheduledAt) {
+        this.deletionScheduledAt = deletionScheduledAt;
     }
 }
 

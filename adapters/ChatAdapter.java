@@ -1,14 +1,16 @@
 package td.teladoum.baobab.adapters;
 
+import android.content.Context;
 import android.graphics.Color;
 import android.view.LayoutInflater;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Button;
 import android.widget.ImageView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.text.SimpleDateFormat;
@@ -16,6 +18,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.Locale;
 
+import es.dmoral.toasty.Toasty;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.models.Message;
 import td.teladoum.baobab.utils.ImageUtils;
@@ -33,11 +36,23 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     private final List<Message> messageList;
     private final int currentUserId;
     private String receiverProfileImage;
+    private String receiverName;
+    private boolean hideSeenAvatar = false;
+
+    public void setHideSeenAvatar(boolean hide) {
+        this.hideSeenAvatar = hide;
+        notifyDataSetChanged();
+    }
+
+    public void setReceiverName(String receiverName) {
+        this.receiverName = receiverName;
+    }
     private OnMessageLongClickListener longClickListener;
     private OnMessageDoubleClickListener doubleClickListener;
     private OnImageClickListener imageClickListener;
     private OnVideoClickListener videoClickListener;
     private OnAudioClickListener audioClickListener;
+    private OnCallbackClickListener callbackClickListener;
 
     public interface OnMessageLongClickListener {
         void onMessageLongClick(Message message);
@@ -57,6 +72,14 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
     public interface OnAudioClickListener {
         void onAudioClick(String audioPath);
+    }
+
+    public interface OnCallbackClickListener {
+        void onCallbackClick(Message message);
+    }
+
+    public void setOnCallbackClickListener(OnCallbackClickListener listener) {
+        this.callbackClickListener = listener;
     }
 
     public ChatAdapter(List<Message> messageList,
@@ -233,14 +256,15 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             SentViewHolder viewHolder = (SentViewHolder) holder;
 
             bindMessageContent(viewHolder.txtMessage, viewHolder.imgMessageImage, viewHolder.layoutVideoContainer, viewHolder.imgVideoThumbnail, viewHolder.layoutAudioContainer, viewHolder.ibAudioPlay, viewHolder.tvAudioDuration, message);
-            bindExtraViews(viewHolder.txtReplyQuote, viewHolder.txtReactionBadge, message);
+            bindExtraViews(viewHolder.layoutQuoteContainer, viewHolder.txtReplyQuote, viewHolder.txtQuotedMessage, viewHolder.txtReactionBadge, message);
+            bindCallCard(viewHolder.layoutCallCard, viewHolder.imgCallIcon, viewHolder.tvCallTitle, viewHolder.tvCallDetails, viewHolder.btnCallback, message, holder.itemView.getContext());
 
             viewHolder.txtTime.setText(time);
 
             // Statut du message envoyé : ✓ (envoyé), ✓✓ gris (distribué), ✓✓ bleu (lu)
             if (message.isRead()) {
                 viewHolder.txtStatus.setText("✓✓");
-                viewHolder.txtStatus.setTextColor(Color.parseColor("#2196F3"));
+                viewHolder.txtStatus.setTextColor(ContextCompat.getColor(holder.itemView.getContext(), R.color.text_color_bleu));
             } else if (message.isDelivered()) {
                 viewHolder.txtStatus.setText("✓✓");
                 viewHolder.txtStatus.setTextColor(Color.LTGRAY);
@@ -249,11 +273,39 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
                 viewHolder.txtStatus.setTextColor(Color.WHITE);
             }
 
+            // Seen avatar (user2's small profile image when read)
+            boolean isLastSentAndRead = false;
+            if (message.getSenderId() == currentUserId && message.isRead() && !hideSeenAvatar) {
+                Message lastReadSentMsg = null;
+                for (int i = messageList.size() - 1; i >= 0; i--) {
+                    Message m = messageList.get(i);
+                    if (m.getSenderId() == currentUserId && m.isRead()) {
+                        lastReadSentMsg = m;
+                        break;
+                    }
+                }
+                if (message.equals(lastReadSentMsg)) {
+                    isLastSentAndRead = true;
+                }
+            }
+
+            if (viewHolder.imgSeenAvatar != null) {
+                if (isLastSentAndRead) {
+                    if (receiverProfileImage != null && !receiverProfileImage.isEmpty()) {
+                        ImageUtils.loadProfileImage(viewHolder.imgSeenAvatar.getContext(), receiverProfileImage, viewHolder.imgSeenAvatar);
+                    }
+                    viewHolder.imgSeenAvatar.setVisibility(View.VISIBLE);
+                } else {
+                    viewHolder.imgSeenAvatar.setVisibility(View.GONE);
+                }
+            }
+
         } else if (holder instanceof ReceivedViewHolder) {
             ReceivedViewHolder viewHolder = (ReceivedViewHolder) holder;
 
             bindMessageContent(viewHolder.txtMessage, viewHolder.imgMessageImage, viewHolder.layoutVideoContainer, viewHolder.imgVideoThumbnail, viewHolder.layoutAudioContainer, viewHolder.ibAudioPlay, viewHolder.tvAudioDuration, message);
-            bindExtraViews(viewHolder.txtReplyQuote, viewHolder.txtReactionBadge, message);
+            bindExtraViews(viewHolder.layoutQuoteContainer, viewHolder.txtReplyQuote, viewHolder.txtQuotedMessage, viewHolder.txtReactionBadge, message);
+            bindCallCard(viewHolder.layoutCallCard, viewHolder.imgCallIcon, viewHolder.tvCallTitle, viewHolder.tvCallDetails, viewHolder.btnCallback, message, holder.itemView.getContext());
 
             viewHolder.txtTime.setText(time);
             if (viewHolder.imgSenderAvatar != null) {
@@ -282,13 +334,20 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
     }
 
     private void bindMessageContent(TextView txtMessage, ImageView imgMessageImage, View layoutVideoContainer, ImageView imgVideoThumbnail, View layoutAudioContainer, View ibAudioPlay, TextView tvAudioDuration, Message message) {
+        if (message.isCallMessage()) {
+            if (imgMessageImage != null) imgMessageImage.setVisibility(View.GONE);
+            if (layoutVideoContainer != null) layoutVideoContainer.setVisibility(View.GONE);
+            if (layoutAudioContainer != null) layoutAudioContainer.setVisibility(View.GONE);
+            if (txtMessage != null) txtMessage.setVisibility(View.GONE);
+            return;
+        }
         if (message.isDeleted()) {
             imgMessageImage.setVisibility(View.GONE);
             imgMessageImage.setOnClickListener(null);
             if (layoutVideoContainer != null) layoutVideoContainer.setVisibility(View.GONE);
             if (layoutAudioContainer != null) layoutAudioContainer.setVisibility(View.GONE);
             txtMessage.setVisibility(View.VISIBLE);
-            txtMessage.setText("Ce message a été supprimé 🚫");
+            txtMessage.setText(txtMessage.getContext().getString(R.string.adapter_chat_msg_deleted));
             txtMessage.setTypeface(null, android.graphics.Typeface.ITALIC);
             txtMessage.setTextColor(Color.GRAY);
             return;
@@ -337,80 +396,37 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             ibAudioPlay.setOnClickListener(null);
         }
 
-        if (message.getMessage() != null && (message.getMessage().contains("Appel vocal manqué") || message.getMessage().contains("Appel vidéo manqué"))) {
-            txtMessage.setVisibility(View.VISIBLE);
-            txtMessage.setText(message.getMessage() + "\n[ 📞 Appuyer pour Rappeler ]");
-            txtMessage.setTextColor(Color.parseColor("#E53935"));
-            txtMessage.setTypeface(null, android.graphics.Typeface.BOLD);
-            txtMessage.setOnClickListener(v -> {
-                boolean isVideo = message.getMessage().contains("vidéo");
-                android.content.Intent intent = new android.content.Intent(v.getContext(), td.teladoum.baobab.activities.CallActivity.class);
-                intent.putExtra("is_video_call", isVideo);
-                intent.putExtra("target_name", "Correspondant");
-                td.teladoum.baobab.repositories.ConversationRepository cRepo = new td.teladoum.baobab.repositories.ConversationRepository(v.getContext());
-                int otherUserId = cRepo.getOtherUserId(message.getConversationId(), currentUserId);
-                intent.putExtra("receiver_id", otherUserId);
-                v.getContext().startActivity(intent);
-            });
-            return;
-        } else {
-            txtMessage.setOnClickListener(null);
-        }
-
         if (message.getMessage() != null && !message.getMessage().trim().isEmpty()) {
             txtMessage.setVisibility(View.VISIBLE);
-            String msgText = message.getMessage();
-            txtMessage.setText(msgText);
-
-            if (msgText.contains("https://maps.google.com/?q=")) {
-                txtMessage.setTextColor(Color.parseColor("#2196F3"));
-                txtMessage.setOnClickListener(v -> {
-                    try {
-                        String url = msgText.substring(msgText.indexOf("https://"));
-                        android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url));
-                        v.getContext().startActivity(intent);
-                    } catch (Exception ignored) {}
-                });
-            } else if (msgText.contains("[📄 Fichier PDF]")) {
-                txtMessage.setTextColor(Color.parseColor("#2196F3"));
-                txtMessage.setOnClickListener(v -> {
-                    try {
-                        String path = msgText.substring(msgText.lastIndexOf("\n") + 1);
-                        java.io.File file = new java.io.File(path);
-                        if (file.exists()) {
-                            android.net.Uri uri = androidx.core.content.FileProvider.getUriForFile(v.getContext(), v.getContext().getPackageName() + ".fileprovider", file);
-                            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_VIEW);
-                            intent.setDataAndType(uri, "application/pdf");
-                            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                            v.getContext().startActivity(intent);
-                        } else {
-                            es.dmoral.toasty.Toasty.error(v.getContext(), "Fichier PDF introuvable", es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
-                        }
-                    } catch (Exception e) {
-                        es.dmoral.toasty.Toasty.error(v.getContext(), "Impossible d'ouvrir le PDF", es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
-                    }
-                });
-            } else {
-                txtMessage.setTextColor(Color.WHITE);
-            }
+            txtMessage.setText(message.getMessage());
         } else {
             txtMessage.setVisibility(View.GONE);
         }
     }
 
-    private void bindExtraViews(TextView txtReplyQuote, TextView txtReactionBadge, Message message) {
+    private void bindExtraViews(View layoutQuoteContainer, TextView txtReplyQuote, TextView txtQuotedMessage, TextView txtReactionBadge, Message message) {
         if (message.isDeleted()) {
-            if (txtReplyQuote != null) txtReplyQuote.setVisibility(View.GONE);
+            if (layoutQuoteContainer != null) layoutQuoteContainer.setVisibility(View.GONE);
             if (txtReactionBadge != null) txtReactionBadge.setVisibility(View.GONE);
             return;
         }
 
-        if (txtReplyQuote != null) {
+        if (layoutQuoteContainer != null && txtReplyQuote != null && txtQuotedMessage != null) {
             if (message.getReplyToText() != null && !message.getReplyToText().trim().isEmpty()) {
-                txtReplyQuote.setVisibility(View.VISIBLE);
-                txtReplyQuote.setText("↩ " + message.getReplyToText());
+                layoutQuoteContainer.setVisibility(View.VISIBLE);
+                String quoted = message.getReplyToText();
+                boolean isSentByMe = (message.getSenderId() == currentUserId);
+                String replyUser = isSentByMe ? txtReplyQuote.getContext().getString(R.string.adapter_chat_you) : (receiverName != null ? receiverName : txtReplyQuote.getContext().getString(R.string.adapter_chat_interlocutor));
+                String citedSnippet = quoted;
+                if (quoted.contains(" : ")) {
+                    String[] parts = quoted.split(" : ", 2);
+                    citedSnippet = parts[1];
+                }
+                String mention = isSentByMe ? txtReplyQuote.getContext().getString(R.string.adapter_chat_you_replied) : txtReplyQuote.getContext().getString(R.string.adapter_chat_user_replied, replyUser);
+                txtReplyQuote.setText("↩ " + mention);
+                txtQuotedMessage.setText(citedSnippet);
             } else {
-                txtReplyQuote.setVisibility(View.GONE);
+                layoutQuoteContainer.setVisibility(View.GONE);
             }
         }
 
@@ -421,6 +437,53 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             } else {
                 txtReactionBadge.setVisibility(View.GONE);
             }
+        }
+    }
+
+    private void bindCallCard(View layoutCallCard, ImageView imgCallIcon, TextView tvCallTitle, TextView tvCallDetails, Button btnCallback, Message message, Context context) {
+        if (layoutCallCard == null) return;
+        if (message.isCallMessage()) {
+            layoutCallCard.setVisibility(View.VISIBLE);
+            boolean isVideo = message.isVideoCall();
+            String status = message.getCallStatus();
+            boolean isMissed = "MISSED".equals(status) || "UNANSWERED".equals(status);
+
+            if (tvCallTitle != null) {
+                if (isVideo) {
+                    tvCallTitle.setText(isMissed ? tvCallTitle.getContext().getString(R.string.adapter_chat_call_video_missed) : tvCallTitle.getContext().getString(R.string.adapter_chat_call_video));
+                } else {
+                    tvCallTitle.setText(isMissed ? tvCallTitle.getContext().getString(R.string.adapter_chat_call_voice_missed) : tvCallTitle.getContext().getString(R.string.adapter_chat_call_voice));
+                }
+            }
+            if (tvCallDetails != null) {
+                if ("SUCCESS".equals(status)) {
+                    long secs = message.getCallDurationSeconds();
+                    if (secs > 0) {
+                        long mins = secs / 60;
+                        long remSecs = secs % 60;
+                        tvCallDetails.setText(mins > 0 ? tvCallDetails.getContext().getString(R.string.adapter_chat_call_duration_min_sec, mins, remSecs) : tvCallDetails.getContext().getString(R.string.adapter_chat_call_duration_sec, remSecs));
+                    } else {
+                        tvCallDetails.setText(formatTime(message.getCreatedAt()));
+                    }
+                } else {
+                    tvCallDetails.setText(formatTime(message.getCreatedAt()));
+                }
+            }
+            if (imgCallIcon != null) {
+                imgCallIcon.setImageResource(isVideo ? R.drawable.ic_video_call_modern : R.drawable.ic_phone_call_modern);
+            }
+            if (btnCallback != null) {
+                btnCallback.setText(btnCallback.getContext().getString(R.string.adapter_chat_btn_callback));
+                btnCallback.setOnClickListener(v -> {
+                    if (callbackClickListener != null) {
+                        callbackClickListener.onCallbackClick(message);
+                    } else {
+                        Toasty.info(context, isVideo ? context.getString(R.string.adapter_chat_toast_video_call_launch) : context.getString(R.string.adapter_chat_toast_voice_call_launch), Toasty.LENGTH_SHORT).show();
+                    }
+                });
+            }
+        } else {
+            layoutCallCard.setVisibility(View.GONE);
         }
     }
 
@@ -468,8 +531,16 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         TextView tvAudioDuration;
         TextView txtTime;
         TextView txtStatus;
+        View layoutQuoteContainer;
         TextView txtReplyQuote;
+        TextView txtQuotedMessage;
         TextView txtReactionBadge;
+        ImageView imgSeenAvatar;
+        View layoutCallCard;
+        ImageView imgCallIcon;
+        TextView tvCallTitle;
+        TextView tvCallDetails;
+        Button btnCallback;
 
         public SentViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -478,13 +549,21 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             imgMessageImage = itemView.findViewById(R.id.imgMessageImage);
             layoutVideoContainer = itemView.findViewById(R.id.layoutVideoContainer);
             imgVideoThumbnail = itemView.findViewById(R.id.imgVideoThumbnail);
-            layoutAudioContainer = itemView.findViewById(R.id.layoutAudioContainer);
+            layoutAudioContainer = itemView.findViewById(R.id.layoutAudio);
             ibAudioPlay = itemView.findViewById(R.id.ibAudioPlay);
             tvAudioDuration = itemView.findViewById(R.id.tvAudioDuration);
             txtTime = itemView.findViewById(R.id.txtTime);
             txtStatus = itemView.findViewById(R.id.txtStatus);
+            layoutQuoteContainer = itemView.findViewById(R.id.layoutQuoteContainer);
             txtReplyQuote = itemView.findViewById(R.id.txtReplyQuote);
+            txtQuotedMessage = itemView.findViewById(R.id.txtQuotedMessage);
             txtReactionBadge = itemView.findViewById(R.id.txtReactionBadge);
+            imgSeenAvatar = itemView.findViewById(R.id.imgSeenAvatar);
+            layoutCallCard = itemView.findViewById(R.id.layoutCallCardSent);
+            imgCallIcon = itemView.findViewById(R.id.imgCallIconSent);
+            tvCallTitle = itemView.findViewById(R.id.tvCallTitleSent);
+            tvCallDetails = itemView.findViewById(R.id.tvCallDetailsSent);
+            btnCallback = itemView.findViewById(R.id.btnCallbackSent);
         }
     }
 
@@ -498,9 +577,16 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         View ibAudioPlay;
         TextView tvAudioDuration;
         TextView txtTime;
+        View layoutQuoteContainer;
         TextView txtReplyQuote;
+        TextView txtQuotedMessage;
         TextView txtReactionBadge;
         ImageView imgSenderAvatar;
+        View layoutCallCard;
+        ImageView imgCallIcon;
+        TextView tvCallTitle;
+        TextView tvCallDetails;
+        Button btnCallback;
 
         public ReceivedViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -509,13 +595,20 @@ public class ChatAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
             imgMessageImage = itemView.findViewById(R.id.imgMessageImage);
             layoutVideoContainer = itemView.findViewById(R.id.layoutVideoContainer);
             imgVideoThumbnail = itemView.findViewById(R.id.imgVideoThumbnail);
-            layoutAudioContainer = itemView.findViewById(R.id.layoutAudioContainer);
+            layoutAudioContainer = itemView.findViewById(R.id.layoutAudio);
             ibAudioPlay = itemView.findViewById(R.id.ibAudioPlay);
             tvAudioDuration = itemView.findViewById(R.id.tvAudioDuration);
             txtTime = itemView.findViewById(R.id.txtTime);
+            layoutQuoteContainer = itemView.findViewById(R.id.layoutQuoteContainer);
             txtReplyQuote = itemView.findViewById(R.id.txtReplyQuote);
+            txtQuotedMessage = itemView.findViewById(R.id.txtQuotedMessage);
             txtReactionBadge = itemView.findViewById(R.id.txtReactionBadge);
             imgSenderAvatar = itemView.findViewById(R.id.imgSenderAvatar);
+            layoutCallCard = itemView.findViewById(R.id.layoutCallCardReceived);
+            imgCallIcon = itemView.findViewById(R.id.imgCallIconReceived);
+            tvCallTitle = itemView.findViewById(R.id.tvCallTitleReceived);
+            tvCallDetails = itemView.findViewById(R.id.tvCallDetailsReceived);
+            btnCallback = itemView.findViewById(R.id.btnCallbackReceived);
         }
     }
 }

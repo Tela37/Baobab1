@@ -19,7 +19,18 @@ public class GroupMessage {
     private String fileName;
     private int likesCount;
     private boolean isLikedByCurrentUser;
+    private String reaction;
     private String createdAt;
+
+    // Réponse ciblée (Quote Reply)
+    private Integer replyToMessageId;
+    private String replyToText;
+    private boolean isPinned;
+
+    private boolean isCallMessage;
+    private boolean isVideoCall;
+    private String callStatus;
+    private int callDurationSeconds;
 
     public GroupMessage() {
     }
@@ -139,12 +150,76 @@ public class GroupMessage {
         isLikedByCurrentUser = likedByCurrentUser;
     }
 
+    public String getReaction() {
+        return reaction;
+    }
+
+    public void setReaction(String reaction) {
+        this.reaction = reaction;
+    }
+
     public String getCreatedAt() {
         return createdAt;
     }
 
     public void setCreatedAt(String createdAt) {
         this.createdAt = createdAt;
+    }
+
+    public Integer getReplyToMessageId() {
+        return replyToMessageId;
+    }
+
+    public void setReplyToMessageId(Integer replyToMessageId) {
+        this.replyToMessageId = replyToMessageId;
+    }
+
+    public String getReplyToText() {
+        return replyToText;
+    }
+
+    public void setReplyToText(String replyToText) {
+        this.replyToText = replyToText;
+    }
+
+    public boolean isPinned() {
+        return isPinned;
+    }
+
+    public void setPinned(boolean pinned) {
+        isPinned = pinned;
+    }
+
+    public boolean isCallMessage() {
+        return isCallMessage;
+    }
+
+    public void setCallMessage(boolean callMessage) {
+        isCallMessage = callMessage;
+    }
+
+    public boolean isVideoCall() {
+        return isVideoCall;
+    }
+
+    public void setVideoCall(boolean videoCall) {
+        isVideoCall = videoCall;
+    }
+
+    public String getCallStatus() {
+        return callStatus;
+    }
+
+    public void setCallStatus(String callStatus) {
+        this.callStatus = callStatus;
+    }
+
+    public int getCallDurationSeconds() {
+        return callDurationSeconds;
+    }
+
+    public void setCallDurationSeconds(int callDurationSeconds) {
+        this.callDurationSeconds = callDurationSeconds;
     }
 }
 

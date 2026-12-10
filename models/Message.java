@@ -20,6 +20,12 @@ public class Message {
     private boolean isRead;
     private boolean isDelivered;
     private boolean isDeleted;
+    private boolean isPinned;
+
+    private boolean isCallMessage;
+    private boolean isVideoCall;
+    private String callStatus;
+    private int callDurationSeconds;
 
     // Réponse à un message spécifique (Quote Reply)
     private Integer replyToMessageId;
@@ -179,5 +185,45 @@ public class Message {
 
     public void setReaction(String reaction) {
         this.reaction = reaction;
+    }
+
+    public boolean isPinned() {
+        return isPinned;
+    }
+
+    public void setPinned(boolean pinned) {
+        isPinned = pinned;
+    }
+
+    public boolean isCallMessage() {
+        return isCallMessage;
+    }
+
+    public void setCallMessage(boolean callMessage) {
+        isCallMessage = callMessage;
+    }
+
+    public boolean isVideoCall() {
+        return isVideoCall;
+    }
+
+    public void setVideoCall(boolean videoCall) {
+        isVideoCall = videoCall;
+    }
+
+    public String getCallStatus() {
+        return callStatus;
+    }
+
+    public void setCallStatus(String callStatus) {
+        this.callStatus = callStatus;
+    }
+
+    public int getCallDurationSeconds() {
+        return callDurationSeconds;
+    }
+
+    public void setCallDurationSeconds(int callDurationSeconds) {
+        this.callDurationSeconds = callDurationSeconds;
     }
 }

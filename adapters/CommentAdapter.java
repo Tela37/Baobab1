@@ -11,7 +11,6 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
-import td.teladoum.baobab.helpers.DialogUtils;
 import androidx.recyclerview.widget.RecyclerView;
 
 import java.text.SimpleDateFormat;
@@ -20,7 +19,8 @@ import java.util.List;
 import java.util.Locale;
 
 import td.teladoum.baobab.R;
-import td.teladoum.baobab.activities.User2PageActivity;
+import td.teladoum.baobab.activities.UserPageActivity;
+import td.teladoum.baobab.helpers.DialogUtils;
 import td.teladoum.baobab.models.Comment;
 import td.teladoum.baobab.models.User;
 import td.teladoum.baobab.repositories.UserRepository;
@@ -29,6 +29,7 @@ import td.teladoum.baobab.utils.ImageUtils;
 public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentViewHolder> {
 
     private final List<Comment> commentList;
+    private final int currentUserId;
     private final OnCommentClickListener listener;
 
     public interface OnCommentClickListener {
@@ -39,8 +40,9 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
         void onReportClick(Comment comment);
     }
 
-    public CommentAdapter(List<Comment> commentList, OnCommentClickListener listener) {
+    public CommentAdapter(List<Comment> commentList, int currentUserId, OnCommentClickListener listener) {
         this.commentList = commentList;
+        this.currentUserId = currentUserId;
         this.listener = listener;
     }
 
@@ -106,12 +108,22 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
         Comment comment = commentList.get(position);
 
         UserRepository uRepo = new UserRepository(holder.itemView.getContext());
-        User commentAuthor = uRepo.getUserById(comment.getUserId());
-        String authorName = comment.getAuthorName() != null ? comment.getAuthorName() : "Utilisateur";
-        if (commentAuthor != null && commentAuthor.isVerified()) {
-            authorName = authorName + " 🔵";
+        User currentUser = uRepo.getUserById(currentUserId);
+        boolean isAdmin = currentUser != null && (currentUser.isAdmin() || uRepo.isSuperAdmin(currentUserId));
+        if (holder.tvCommentReportCount != null) {
+            if (isAdmin && comment.getReportCount() > 0) {
+                holder.tvCommentReportCount.setText(holder.itemView.getContext().getString(R.string.adapter_comment_reports, comment.getReportCount()));
+                holder.tvCommentReportCount.setVisibility(View.VISIBLE);
+            } else {
+                holder.tvCommentReportCount.setVisibility(View.GONE);
+            }
         }
-        holder.tvCommentAuthorName.setText(authorName);
+
+        User commentAuthor = uRepo.getUserById(comment.getUserId());
+        String authorName = comment.getAuthorName() != null ? comment.getAuthorName() : holder.itemView.getContext().getString(R.string.adapter_comment_default_user);
+        boolean isVerified = commentAuthor != null && commentAuthor.isVerified();
+        CharSequence formattedAuthorName = ImageUtils.formatNameWithVerifiedBadge(holder.itemView.getContext(), authorName, isVerified);
+        holder.tvCommentAuthorName.setText(formattedAuthorName);
         if (comment.getContent() != null && !comment.getContent().trim().isEmpty()) {
             holder.tvCommentContent.setVisibility(View.VISIBLE);
             holder.tvCommentContent.setText(formatCommentContent(comment.getContent(), holder.itemView.getContext()));
@@ -129,7 +141,7 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
             holder.imgCommentImage.setOnClickListener(null);
         }
 
-        holder.tvCommentTime.setText(formatTime(comment.getCreatedAt()));
+        holder.tvCommentTime.setText(formatTime(comment.getCreatedAt(), holder.itemView.getContext()));
 
         ImageUtils.loadProfileImage(holder.itemView.getContext(), comment.getAuthorProfileImage(), holder.imgCommentAuthorAvatar);
 
@@ -144,25 +156,25 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
 
         String reaction = comment.getUserReactionType();
         if ("LOVE".equalsIgnoreCase(reaction)) {
-            holder.tvLikeComment.setText("❤️ J'adore");
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_love));
             holder.tvLikeComment.setTextColor(Color.RED);
         } else if ("HAHA".equalsIgnoreCase(reaction)) {
-            holder.tvLikeComment.setText("😆 Haha");
-            holder.tvLikeComment.setTextColor(Color.parseColor("#FF9800"));
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_haha));
+            holder.tvLikeComment.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.color_orange_reaction));
         } else if ("WOW".equalsIgnoreCase(reaction)) {
-            holder.tvLikeComment.setText("😮 Wouah");
-            holder.tvLikeComment.setTextColor(Color.parseColor("#2196F3"));
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_wow));
+            holder.tvLikeComment.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.text_color_bleu));
         } else if ("SAD".equalsIgnoreCase(reaction)) {
-            holder.tvLikeComment.setText("😢 Triste");
-            holder.tvLikeComment.setTextColor(Color.parseColor("#9C27B0"));
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_sad));
+            holder.tvLikeComment.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.color_purple_reaction));
         } else if ("ANGRY".equalsIgnoreCase(reaction)) {
-            holder.tvLikeComment.setText("😡 En colère");
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_angry));
             holder.tvLikeComment.setTextColor(Color.RED);
         } else if ("LIKE".equalsIgnoreCase(reaction) || comment.isLikedByCurrentUser()) {
-            holder.tvLikeComment.setText("👍 J'aime");
-            holder.tvLikeComment.setTextColor(Color.parseColor("#2196F3"));
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_like));
+            holder.tvLikeComment.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.text_color_bleu));
         } else {
-            holder.tvLikeComment.setText("🤍 J'aime");
+            holder.tvLikeComment.setText(holder.itemView.getContext().getString(R.string.adapter_reaction_like_outline));
             holder.tvLikeComment.setTextColor(Color.GRAY);
         }
 
@@ -191,11 +203,21 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
             }
         });
 
+        if (holder.replySousComment != null) {
+            holder.replySousComment.setOnClickListener(v -> {
+                if (listener != null) {
+                    listener.onReplyClick(comment);
+                }
+            });
+        }
+
         View.OnClickListener userClickListener = v -> {
             if (listener != null) {
                 listener.onUserClick(comment);
             } else {
-                td.teladoum.baobab.utils.NavigationHelper.openUserProfile(v.getContext(), comment.getUserId());
+                Intent intent = new Intent(v.getContext(), UserPageActivity.class);
+                intent.putExtra("user_id", comment.getUserId());
+                v.getContext().startActivity(intent);
             }
         };
 
@@ -203,6 +225,13 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
         holder.tvCommentAuthorName.setOnClickListener(userClickListener);
         holder.tvCommentLikesCount.setOnClickListener(userClickListener);
     }
+
+    private static final String[] ALL_REACTION_EMOJIS = new String[]{
+        "👍", "❤️", "🥰", "😄", "😮", "😢", "😡",
+        "👁️", "👍🏽", "☝🏽", "🐘", "🦣", "🦏", "🐓", "🐦", "🦅",
+        "🍏", "⚽", "📚", "🔐", "🌟", "🐅", "🦮", "🐪", "🐫",
+        "🐿️", "🦔", "🦌", "⭐"
+    };
 
     private void showReactionPopup(android.content.Context context, Comment comment) {
         View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_reaction_picker, null);
@@ -214,34 +243,34 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
             dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
         }
 
-        dialogView.findViewById(R.id.btnReactLike).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "LIKE");
-            DialogUtils.safeDismiss(dialog);
-        });
-        dialogView.findViewById(R.id.btnReactLove).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "LOVE");
-            DialogUtils.safeDismiss(dialog);
-        });
-        dialogView.findViewById(R.id.btnReactCare).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "CARE");
-            DialogUtils.safeDismiss(dialog);
-        });
-        dialogView.findViewById(R.id.btnReactHaha).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "HAHA");
-            DialogUtils.safeDismiss(dialog);
-        });
-        dialogView.findViewById(R.id.btnReactWow).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "WOW");
-            DialogUtils.safeDismiss(dialog);
-        });
-        dialogView.findViewById(R.id.btnReactSad).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "SAD");
-            DialogUtils.safeDismiss(dialog);
-        });
-        dialogView.findViewById(R.id.btnReactAngry).setOnClickListener(v -> {
-            if (listener != null) listener.onReactionClick(comment, "ANGRY");
-            DialogUtils.safeDismiss(dialog);
-        });
+        LinearLayout container = dialogView.findViewById(R.id.layoutReactionsContainer);
+        if (container != null) {
+            for (String emoji : ALL_REACTION_EMOJIS) {
+                TextView tv = new TextView(context);
+                int size = (int) (44 * context.getResources().getDisplayMetrics().density);
+                tv.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setText(emoji);
+                tv.setTextSize(24f);
+                android.util.TypedValue outValue = new android.util.TypedValue();
+                context.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+                tv.setBackgroundResource(outValue.resourceId);
+                tv.setOnClickListener(v -> {
+                    String type = emoji;
+                    if ("👍".equals(emoji)) type = "LIKE";
+                    else if ("❤️".equals(emoji)) type = "LOVE";
+                    else if ("🥰".equals(emoji)) type = "CARE";
+                    else if ("😄".equals(emoji)) type = "HAHA";
+                    else if ("😮".equals(emoji)) type = "WOW";
+                    else if ("😢".equals(emoji)) type = "SAD";
+                    else if ("😡".equals(emoji)) type = "ANGRY";
+
+                    if (listener != null) listener.onReactionClick(comment, type);
+                    DialogUtils.safeDismiss(dialog);
+                });
+                container.addView(tv);
+            }
+        }
 
         dialog.show();
     }
@@ -251,19 +280,19 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
         return commentList.size();
     }
 
-    private String formatTime(String dateTime) {
+    private String formatTime(String dateTime, android.content.Context context) {
         try {
             if (dateTime == null || dateTime.trim().isEmpty()) {
-                return "À l'instant";
+                return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
             }
             SimpleDateFormat inputFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
             Date date = inputFormat.parse(dateTime);
-            if (date == null) return "À l'instant";
+            if (date == null) return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
 
             SimpleDateFormat outputFormat = new SimpleDateFormat("dd/MM à HH:mm", Locale.getDefault());
             return outputFormat.format(date);
         } catch (Exception e) {
-            return "À l'instant";
+            return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
         }
     }
 
@@ -276,9 +305,11 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
         TextView tvCommentContent;
         TextView tvCommentTime;
         TextView tvReplyComment;
+        TextView replySousComment;
         TextView tvLikeComment;
         TextView tvCommentLikesCount;
         TextView tvReportComment;
+        TextView tvCommentReportCount;
 
         public CommentViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -290,9 +321,11 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
             tvCommentContent = itemView.findViewById(R.id.tvCommentContent);
             tvCommentTime = itemView.findViewById(R.id.tvCommentTime);
             tvReplyComment = itemView.findViewById(R.id.tvReplyComment);
+            replySousComment = itemView.findViewById(R.id.reply_sous_comment);
             tvLikeComment = itemView.findViewById(R.id.tvLikeComment);
             tvCommentLikesCount = itemView.findViewById(R.id.tvCommentLikesCount);
             tvReportComment = itemView.findViewById(R.id.tvReportComment);
+            tvCommentReportCount = itemView.findViewById(R.id.tvCommentReportCount);
         }
     }
 
@@ -342,17 +375,19 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
                 int index = content.indexOf(name);
                 while (index != -1) {
                     int end = index + name.length();
-                    spannable.setSpan(new android.text.style.ForegroundColorSpan(Color.parseColor("#2196F3")), index, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                    spannable.setSpan(new android.text.style.ForegroundColorSpan(androidx.core.content.ContextCompat.getColor(context, R.color.text_color_bleu)), index, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     spannable.setSpan(new android.text.style.StyleSpan(android.graphics.Typeface.BOLD), index, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                     spannable.setSpan(new android.text.style.ClickableSpan() {
                         @Override
                         public void onClick(@NonNull View widget) {
-                            td.teladoum.baobab.utils.NavigationHelper.openUserProfile(context, u.getId());
+                            Intent intent = new Intent(context, UserPageActivity.class);
+                            intent.putExtra("user_id", u.getId());
+                            context.startActivity(intent);
                         }
                         @Override
                         public void updateDrawState(@NonNull android.text.TextPaint ds) {
                             super.updateDrawState(ds);
-                            ds.setColor(Color.parseColor("#2196F3"));
+                            ds.setColor(androidx.core.content.ContextCompat.getColor(context, R.color.text_color_bleu));
                             ds.setUnderlineText(false);
                         }
                     }, index, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);

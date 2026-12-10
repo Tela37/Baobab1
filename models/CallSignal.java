@@ -6,6 +6,11 @@ public class CallSignal {
     private String callerAvatar;
     private boolean isVideoCall;
     private long timestamp;
+    private String type; // "offer", "answer", "ice", "end"
+    private String sdp;
+    private String iceCandidate;
+    private int iceSdpMLineIndex;
+    private String iceSdpMid;
 
     public CallSignal() {}
 
@@ -31,4 +36,19 @@ public class CallSignal {
 
     public long getTimestamp() { return timestamp; }
     public void setTimestamp(long timestamp) { this.timestamp = timestamp; }
+
+    public String getType() { return type; }
+    public void setType(String type) { this.type = type; }
+
+    public String getSdp() { return sdp; }
+    public void setSdp(String sdp) { this.sdp = sdp; }
+
+    public String getIceCandidate() { return iceCandidate; }
+    public void setIceCandidate(String iceCandidate) { this.iceCandidate = iceCandidate; }
+
+    public int getIceSdpMLineIndex() { return iceSdpMLineIndex; }
+    public void setIceSdpMLineIndex(int iceSdpMLineIndex) { this.iceSdpMLineIndex = iceSdpMLineIndex; }
+
+    public String getIceSdpMid() { return iceSdpMid; }
+    public void setIceSdpMid(String iceSdpMid) { this.iceSdpMid = iceSdpMid; }
 }

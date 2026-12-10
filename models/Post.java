@@ -10,7 +10,6 @@ public class Post {
 
     private int id;
     private int userId;
-    private int targetUserId;
     private String authorName;
     private String authorProfileImage;
     private String content;
@@ -30,6 +29,9 @@ public class Post {
     private String pollOptions;
     private String pollVotes;
     private int userVotedOption = -1;
+    private int reportCount = 0;
+    private int wallUserId;
+    private String wallUserName;
 
     private String createdAt;
 
@@ -95,21 +97,45 @@ public class Post {
     @Exclude
     public java.util.List<String> getImageList() {
         java.util.List<String> list = new java.util.ArrayList<>();
-        if (imagePath != null && !imagePath.trim().isEmpty()) {
-            if (imagePath.contains("||")) {
-                String[] parts = imagePath.split("\\|\\|");
-                for (String p : parts) {
-                    if (!p.trim().isEmpty()) list.add(p.trim());
-                }
-            } else if (imagePath.contains(",")) {
-                String[] parts = imagePath.split(",");
-                for (String p : parts) {
-                    if (!p.trim().isEmpty()) list.add(p.trim());
-                }
-            } else {
-                list.add(imagePath.trim());
-            }
+        if (imagePath == null) {
+            return list;
         }
+        String trimmedPath = imagePath.trim();
+        if (trimmedPath.isEmpty() || trimmedPath.equalsIgnoreCase("null")) {
+            return list;
+        }
+
+        // Handle JSON array or serialized list if stored as such
+        if (trimmedPath.startsWith("[") && trimmedPath.endsWith("]")) {
+            try {
+                org.json.JSONArray jsonArray = new org.json.JSONArray(trimmedPath);
+                int length = jsonArray.length();
+                for (int j = 0; j < length; j++) {
+                    String item = jsonArray.optString(j, null);
+                    if (item != null && !item.trim().isEmpty() && !item.trim().equalsIgnoreCase("null")) {
+                        list.add(item.trim());
+                    }
+                }
+                if (!list.isEmpty()) {
+                    return list;
+                }
+            } catch (Exception ignored) {}
+        }
+
+        // Handle separator "||"
+        if (trimmedPath.contains("||")) {
+            String[] parts = trimmedPath.split("\\|\\|");
+            for (String part : parts) {
+                if (part != null && !part.trim().isEmpty() && !part.trim().equalsIgnoreCase("null")) {
+                    list.add(part.trim());
+                }
+            }
+        } 
+        // Single image path
+        else {
+            list.add(trimmedPath);
+        }
+
         return list;
     }
 
@@ -300,22 +326,27 @@ public class Post {
         this.userVotedOption = userVotedOption;
     }
 
-    public int getTargetUserId() {
-        return targetUserId;
+    public int getReportCount() {
+        return reportCount;
     }
 
-    public void setTargetUserId(int targetUserId) {
-        this.targetUserId = targetUserId;
+    public void setReportCount(int reportCount) {
+        this.reportCount = reportCount;
     }
 
-    @Exclude
-    public int getTarget_user_id() {
-        return targetUserId;
+    public int getWallUserId() {
+        return wallUserId;
     }
 
-    public void setTarget_user_id(int target_user_id) {
-        if (this.targetUserId == 0) {
-            this.targetUserId = target_user_id;
-        }
+    public void setWallUserId(int wallUserId) {
+        this.wallUserId = wallUserId;
+    }
+
+    public String getWallUserName() {
+        return wallUserName;
+    }
+
+    public void setWallUserName(String wallUserName) {
+        this.wallUserName = wallUserName;
     }
 }

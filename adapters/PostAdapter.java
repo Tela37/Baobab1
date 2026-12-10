@@ -23,7 +23,7 @@ import java.util.Locale;
 import td.teladoum.baobab.R;
 import td.teladoum.baobab.activities.AcceuilActivity;
 import td.teladoum.baobab.activities.CommenterActivity;
-import td.teladoum.baobab.activities.User2PageActivity;
+import td.teladoum.baobab.activities.UserPageActivity;
 import td.teladoum.baobab.helpers.GeminiHelper;
 import td.teladoum.baobab.models.Post;
 import td.teladoum.baobab.models.User;
@@ -60,6 +60,16 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         this.postList = postList;
         this.currentUserId = currentUserId;
         this.listener = listener;
+        setHasStableIds(true);
+    }
+
+    @Override
+    public long getItemId(int position) {
+        if (postList != null && position >= 0 && position < postList.size()) {
+            Post post = postList.get(position);
+            return post != null ? post.getId() : position;
+        }
+        return position;
     }
 
     public void updatePosts(List<Post> newPosts) {
@@ -124,7 +134,7 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
     public void onBindViewHolder(@NonNull PostViewHolder holder, int position) {
         Post post = postList.get(position);
 
-        String displayName = (post.getAuthorName() != null ? post.getAuthorName() : "Utilisateur");
+        String displayName = (post.getAuthorName() != null ? post.getAuthorName() : holder.itemView.getContext().getString(R.string.adapter_post_default_user));
         if (post.isPinned()) {
             displayName = "📌 " + displayName;
         }
@@ -133,21 +143,32 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
             displayName += " 🏆";
         }
         User postAuthor = userRepo.getUserById(post.getUserId());
-        if (postAuthor != null) {
-            String badgeDisplay = td.teladoum.baobab.utils.BadgeManager.getBadgeDisplay(postAuthor.getBadge());
-            if (badgeDisplay != null && !badgeDisplay.isEmpty()) {
-                displayName += " (" + badgeDisplay + ")";
-            }
-            if (postAuthor.isVerified()) {
-                displayName = displayName + " 🔵";
+        boolean isVerified = postAuthor != null && postAuthor.isVerified();
+        CharSequence formattedName = ImageUtils.formatNameWithVerifiedBadge
+                (holder.itemView.getContext(), displayName, isVerified);
+        holder.tvPostAuthorName.setText(formattedName);
+        holder.tvPostTime.setText(formatTime(post.getCreatedAt(), holder.itemView.getContext()));
+
+        if (holder.layoutMurDeUser2 != null) {
+            if (post.getWallUserId() > 0 && post.getWallUserName() != null && !post.getWallUserName().trim().isEmpty()) {
+                holder.layoutMurDeUser2.setVisibility(View.VISIBLE);
+                if (holder.publicationMurU2 != null) {
+                    holder.publicationMurU2.setText("(" + displayName + " a publié sur le mur de ");
+                }
+                if (holder.nomDeUser2 != null) {
+                    holder.nomDeUser2.setText(post.getWallUserName() + ")");
+                }
+            } else {
+                holder.layoutMurDeUser2.setVisibility(View.GONE);
             }
         }
-        holder.tvPostAuthorName.setText(displayName);
-        holder.tvPostTime.setText(formatTime(post.getCreatedAt()));
 
-        ImageUtils.loadProfileImage(holder.itemView.getContext(), post.getAuthorProfileImage(), holder.imgPostAuthorAvatar);
+        ImageUtils.loadProfileImage(holder.itemView.getContext(),
+                post.getAuthorProfileImage(), holder.imgPostAuthorAvatar);
         View.OnClickListener authorClickListener = v -> {
-            td.teladoum.baobab.utils.NavigationHelper.openUserProfile(v.getContext(), post.getUserId());
+            Intent intent = new Intent(v.getContext(), UserPageActivity.class);
+            intent.putExtra("user_id", post.getUserId());
+            v.getContext().startActivity(intent);
         };
         holder.imgPostAuthorAvatar.setOnClickListener(authorClickListener);
         holder.tvPostAuthorName.setOnClickListener(authorClickListener);
@@ -166,55 +187,115 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
             holder.tvPostContent.setVisibility(View.GONE);
         }
 
-        // Image du post
-        if (post.getImagePath() != null && !post.getImagePath().trim().isEmpty()) {
-            if (holder.layoutPostImageContainer != null) {
-                holder.layoutPostImageContainer.setVisibility(View.VISIBLE);
-            }
-            holder.imgPostImage.setVisibility(View.VISIBLE);
-            ImageUtils.loadPostImage(holder.itemView.getContext(), post.getImagePath(), holder.imgPostImage);
+        // Image(s) du post (Support 4-quadrant Facebook style)
+        java.util.List<String> imageList = post.getImageList();
+        if (imageList.isEmpty() && post.getImagePath() != null && !post.getImagePath().trim().isEmpty() && !post.getImagePath().equalsIgnoreCase("null")) {
+            imageList.add(post.getImagePath().trim());
+        }
 
-            if (post.isSensitive()) {
-                if (holder.layoutSensitiveOverlay != null) {
-                    holder.layoutSensitiveOverlay.setVisibility(View.VISIBLE);
+        if (!imageList.isEmpty()) {
+            if (imageList.size() == 1) {
+                if (holder.layoutPostMultiImageGrid != null) {
+                    holder.layoutPostMultiImageGrid.setVisibility(View.GONE);
                 }
-                holder.imgPostImage.setAlpha(0.2f);
-                if (holder.btnRevealSensitive != null) {
-                    holder.btnRevealSensitive.setOnClickListener(v -> {
-                        if (holder.layoutSensitiveOverlay != null) {
-                            holder.layoutSensitiveOverlay.setVisibility(View.GONE);
+                if (holder.layoutPostImageContainer != null) {
+                    holder.layoutPostImageContainer.setVisibility(View.VISIBLE);
+                }
+                holder.imgPostImage.setVisibility(View.VISIBLE);
+                ImageUtils.loadFullImage(holder.itemView.getContext(), imageList.get(0), holder.imgPostImage);
+
+                if (post.isSensitive()) {
+                    if (holder.layoutSensitiveOverlay != null) {
+                        holder.layoutSensitiveOverlay.setVisibility(View.VISIBLE);
+                    }
+                    holder.imgPostImage.setAlpha(0.2f);
+                    if (holder.btnRevealSensitive != null) {
+                        holder.btnRevealSensitive.setOnClickListener(v -> {
+                            if (holder.layoutSensitiveOverlay != null) {
+                                holder.layoutSensitiveOverlay.setVisibility(View.GONE);
+                            }
+                            holder.imgPostImage.setAlpha(1.0f);
+                        });
+                    }
+                } else {
+                    if (holder.layoutSensitiveOverlay != null) {
+                        holder.layoutSensitiveOverlay.setVisibility(View.GONE);
+                    }
+                    holder.imgPostImage.setAlpha(1.0f);
+                }
+
+                View.OnClickListener singleImageClickListener = v -> {
+                    if (!post.isSensitive() || (holder.layoutSensitiveOverlay != null && holder.layoutSensitiveOverlay.getVisibility() == View.GONE)) {
+                        if (listener != null) {
+                            listener.onImageClick(post);
                         }
-                        holder.imgPostImage.setAlpha(1.0f);
-                    });
+                    }
+                };
+
+                holder.imgPostImage.setOnClickListener(singleImageClickListener);
+                if (holder.layoutPostImageContainer != null) {
+                    holder.layoutPostImageContainer.setOnClickListener(singleImageClickListener);
+                }
+
+                View.OnLongClickListener singleImageLongClickListener = v -> {
+                    if (post.getUserId() == currentUserId) {
+                        showPostActionDialog(holder.itemView.getContext(), post);
+                        return true;
+                    }
+                    return false;
+                };
+                holder.imgPostImage.setOnLongClickListener(singleImageLongClickListener);
+                if (holder.layoutPostImageContainer != null) {
+                    holder.layoutPostImageContainer.setOnLongClickListener(singleImageLongClickListener);
                 }
             } else {
-                if (holder.layoutSensitiveOverlay != null) {
-                    holder.layoutSensitiveOverlay.setVisibility(View.GONE);
+                if (holder.layoutPostImageContainer != null) {
+                    holder.layoutPostImageContainer.setVisibility(View.GONE);
                 }
-                holder.imgPostImage.setAlpha(1.0f);
-            }
+                if (holder.layoutPostMultiImageGrid != null) {
+                    holder.layoutPostMultiImageGrid.setVisibility(View.VISIBLE);
+                }
 
-            holder.imgPostImage.setOnClickListener(v -> {
-                if (!post.isSensitive() || (holder.layoutSensitiveOverlay != null && holder.layoutSensitiveOverlay.getVisibility() == View.GONE)) {
+                ImageView[] grids = new ImageView[]{holder.imgGrid1, holder.imgGrid2, holder.imgGrid3, holder.imgGrid4};
+                for (int i = 0; i < 4; i++) {
+                    if (grids[i] != null) {
+                        if (i < imageList.size()) {
+                            grids[i].setVisibility(View.VISIBLE);
+                            ImageUtils.loadPostImage(holder.itemView.getContext(), imageList.get(i), grids[i]);
+                        } else {
+                            grids[i].setVisibility(View.GONE);
+                        }
+                    }
+                }
+
+                if (holder.tvMorePhotosOverlay != null) {
+                    if (imageList.size() > 4) {
+                        holder.tvMorePhotosOverlay.setVisibility(View.VISIBLE);
+                        int remaining = imageList.size() - 4;
+                        holder.tvMorePhotosOverlay.setText("+" + remaining);
+                    } else {
+                        holder.tvMorePhotosOverlay.setVisibility(View.GONE);
+                    }
+                }
+
+                View.OnClickListener gridClickListener = v -> {
                     if (listener != null) {
                         listener.onImageClick(post);
                     }
-                }
-            });
-
-            if (post.getUserId() == currentUserId) {
-                holder.imgPostImage.setOnLongClickListener(v -> {
-                    showPostActionDialog(holder.itemView.getContext(), post);
-                    return true;
-                });
-            } else {
-                holder.imgPostImage.setOnLongClickListener(null);
+                };
+                if (holder.layoutPostMultiImageGrid != null) holder.layoutPostMultiImageGrid.setOnClickListener(gridClickListener);
+                if (holder.imgGrid1 != null) holder.imgGrid1.setOnClickListener(gridClickListener);
+                if (holder.imgGrid2 != null) holder.imgGrid2.setOnClickListener(gridClickListener);
+                if (holder.imgGrid3 != null) holder.imgGrid3.setOnClickListener(gridClickListener);
+                if (holder.imgGrid4 != null) holder.imgGrid4.setOnClickListener(gridClickListener);
+                if (holder.tvMorePhotosOverlay != null) holder.tvMorePhotosOverlay.setOnClickListener(gridClickListener);
             }
         } else {
             if (holder.layoutPostImageContainer != null) {
                 holder.layoutPostImageContainer.setVisibility(View.GONE);
-            } else {
-                holder.imgPostImage.setVisibility(View.GONE);
+            }
+            if (holder.layoutPostMultiImageGrid != null) {
+                holder.layoutPostMultiImageGrid.setVisibility(View.GONE);
             }
             holder.imgPostImage.setOnClickListener(null);
             holder.imgPostImage.setOnLongClickListener(null);
@@ -243,40 +324,51 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
             }
         }
 
-        String reaction = post.getUserReactionType();
-        String reactionEmoji = "👍";
-        if ("LOVE".equalsIgnoreCase(reaction)) {
-            holder.btnLikePost.setText("❤️ J'adore");
-            holder.btnLikePost.setTextColor(Color.RED);
-            reactionEmoji = "❤️";
-        } else if ("HAHA".equalsIgnoreCase(reaction)) {
-            holder.btnLikePost.setText("😂 Haha");
-            holder.btnLikePost.setTextColor(Color.parseColor("#FF9800"));
-            reactionEmoji = "😂";
-        } else if ("WOW".equalsIgnoreCase(reaction)) {
-            holder.btnLikePost.setText("😮 Wouah");
-            holder.btnLikePost.setTextColor(Color.parseColor("#2196F3"));
-            reactionEmoji = "😮";
-        } else if ("SAD".equalsIgnoreCase(reaction)) {
-            holder.btnLikePost.setText("😢 Triste");
-            holder.btnLikePost.setTextColor(Color.parseColor("#9C27B0"));
-            reactionEmoji = "😢";
-        } else if ("ANGRY".equalsIgnoreCase(reaction)) {
-            holder.btnLikePost.setText("😡 En colère");
-            holder.btnLikePost.setTextColor(Color.RED);
-            reactionEmoji = "😡";
-        } else if ("LIKE".equalsIgnoreCase(reaction) || post.isLikedByCurrentUser()) {
-            holder.btnLikePost.setText("👍 J'aime");
-            holder.btnLikePost.setTextColor(Color.parseColor("#2196F3"));
-            reactionEmoji = "👍";
-        } else {
-            holder.btnLikePost.setText("👍 J'aime");
-            holder.btnLikePost.setTextColor(Color.GRAY);
-            reactionEmoji = "👍";
+        String stats = holder.itemView.getContext().getString(R.string.adapter_post_stats_format, post.getLikesCount(), post.getCommentsCount(), post.getSharesCount());
+        holder.tvLikesCount.setText(stats);
+
+        UserRepository uRepo = new UserRepository(holder.itemView.getContext());
+        User currentUser = uRepo.getUserById(currentUserId);
+        boolean isAdmin = currentUser != null && (currentUser.isAdmin() || uRepo.isSuperAdmin(currentUserId));
+        if (holder.tvPostReportCount != null) {
+            if (isAdmin && post.getReportCount() > 0) {
+                holder.tvPostReportCount.setText(holder.itemView.getContext().getString(R.string.adapter_post_reports, post.getReportCount()));
+                holder.tvPostReportCount.setVisibility(View.VISIBLE);
+            } else {
+                holder.tvPostReportCount.setVisibility(View.GONE);
+            }
         }
 
-        String stats = reactionEmoji + " " + post.getLikesCount() + " réactions  •  " + post.getCommentsCount() + " commentaires  •  " + post.getSharesCount() + " partages";
-        holder.tvLikesCount.setText(stats);
+        String reaction = post.getUserReactionType();
+        int likesCount = post.getLikesCount();
+        if ("LOVE".equalsIgnoreCase(reaction) || "❤️".equals(reaction)) {
+            holder.btnLikePost.setText("❤️ " + likesCount);
+            holder.btnLikePost.setTextColor(Color.RED);
+        } else if ("HAHA".equalsIgnoreCase(reaction) || "😄".equals(reaction) || "😆".equals(reaction)) {
+            holder.btnLikePost.setText("😄 " + likesCount);
+            holder.btnLikePost.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.color_orange_reaction));
+        } else if ("WOW".equalsIgnoreCase(reaction) || "😮".equals(reaction)) {
+            holder.btnLikePost.setText("😮 " + likesCount);
+            holder.btnLikePost.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.text_color_bleu));
+        } else if ("SAD".equalsIgnoreCase(reaction) || "😢".equals(reaction)) {
+            holder.btnLikePost.setText("😢 " + likesCount);
+            holder.btnLikePost.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.color_purple_reaction));
+        } else if ("ANGRY".equalsIgnoreCase(reaction) || "😡".equals(reaction)) {
+            holder.btnLikePost.setText("😡 " + likesCount);
+            holder.btnLikePost.setTextColor(Color.RED);
+        } else if ("CARE".equalsIgnoreCase(reaction) || "🥰".equals(reaction)) {
+            holder.btnLikePost.setText("🥰 " + likesCount);
+            holder.btnLikePost.setTextColor(Color.RED);
+        } else if ("LIKE".equalsIgnoreCase(reaction) || "👍".equals(reaction) || post.isLikedByCurrentUser()) {
+            holder.btnLikePost.setText("👍 " + likesCount);
+            holder.btnLikePost.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.text_color_bleu));
+        } else if (reaction != null && !reaction.trim().isEmpty()) {
+            holder.btnLikePost.setText(reaction + " " + likesCount);
+            holder.btnLikePost.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.colorPrimary));
+        } else {
+            holder.btnLikePost.setText("👍 " + likesCount);
+            holder.btnLikePost.setTextColor(androidx.core.content.ContextCompat.getColor(holder.itemView.getContext(), R.color.black));
+        }
 
         holder.btnLikePost.setOnClickListener(v -> {
             if (listener != null) {
@@ -289,6 +381,7 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         });
 
         if (holder.btnCommentPost != null) {
+            holder.btnCommentPost.setText("💬 " + post.getCommentsCount());
             holder.btnCommentPost.setOnClickListener(v -> {
                 if (listener != null) {
                     listener.onCommentClick(post);
@@ -297,6 +390,7 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         }
 
         if (holder.btnSharePost != null) {
+            holder.btnSharePost.setText("↪️ " + post.getSharesCount());
             holder.btnSharePost.setOnClickListener(v -> {
                 if (listener != null) {
                     listener.onShareClick(post);
@@ -330,11 +424,11 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         List<String> options = new java.util.ArrayList<>();
 
         if (post.getUserId() == currentUserId) {
-            options.add(post.isPinned() ? "📌 Désépingler du profil" : "📌 Épingler sur mon profil");
+            options.add(post.isPinned() ? context.getString(R.string.adapter_post_action_unpin_profile) : context.getString(R.string.adapter_post_action_pin_profile));
             if (isEditable) {
-                options.add("✏️ Modifier la publication");
+                options.add(context.getString(R.string.adapter_post_action_edit));
             }
-            options.add("🗑️ Supprimer la publication");
+            options.add(context.getString(R.string.adapter_post_action_delete));
         }
 
         List<String> extractedUrls = new java.util.ArrayList<>();
@@ -349,30 +443,30 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         }
 
         if (!extractedUrls.isEmpty()) {
-            options.add("🔗 Ouvrir le lien (" + extractedUrls.get(0) + ")");
-            options.add("📋 Copier le lien");
+            options.add(context.getString(R.string.adapter_post_action_open_link, extractedUrls.get(0)));
+            options.add(context.getString(R.string.adapter_post_action_copy_link));
         }
 
-        options.add(post.isSavedByCurrentUser() ? "🔖 Retirer des enregistrés" : "🔖 Enregistrer la publication");
+        options.add(post.isSavedByCurrentUser() ? context.getString(R.string.adapter_post_action_unsave) : context.getString(R.string.adapter_post_action_save));
 
         boolean hasTextContent = post.getContent() != null && !post.getContent().trim().isEmpty();
         if (hasTextContent) {
-            options.add("🌐 Traduire la publication (IA Gemini)");
+            options.add(context.getString(R.string.adapter_post_action_translate));
         }
 
-        options.add("❌ Annuler");
+        options.add(context.getString(R.string.cancel));
 
         String[] items = options.toArray(new String[0]);
 
-        new AlertDialog.Builder(context)
-                .setTitle("Options de la publication")
-                .setItems(items, (dialog, which) -> {
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setTitle(context.getString(R.string.adapter_post_dialog_title))
+                .setItems(items, (dialog1, which) -> {
                     String selected = items[which];
                     PostRepository repo = new PostRepository(context);
 
-                    if (selected.contains("Épingler")) {
+                    if (selected.contains("Épingler") || selected.contains("Désépingler")) {
                         boolean pinned = repo.togglePinPost(post.getId(), currentUserId);
-                        es.dmoral.toasty.Toasty.info(context, pinned ? "Publication épinglée 📌" : "Publication désépinglée", es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
+                        es.dmoral.toasty.Toasty.info(context, pinned ? context.getString(R.string.adapter_post_toast_pinned) : context.getString(R.string.adapter_post_toast_unpinned), es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
                     } else if (selected.contains("Modifier")) {
                         if (listener != null) {
                             listener.onEditClick(post);
@@ -393,49 +487,71 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
                     } else if (selected.contains("Copier le lien")) {
                         if (!extractedUrls.isEmpty()) {
                             android.content.ClipboardManager clipboard = (android.content.ClipboardManager) context.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
-                            android.content.ClipData clip = android.content.ClipData.newPlainText("Lien du post", extractedUrls.get(0));
+                            android.content.ClipData clip = android.content.ClipData.newPlainText(context.getString(R.string.adapter_post_link_clip_label), extractedUrls.get(0));
                             if (clipboard != null) clipboard.setPrimaryClip(clip);
-                            es.dmoral.toasty.Toasty.success(context, "Lien copié dans le presse-papier", es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
+                            es.dmoral.toasty.Toasty.success(context, context.getString(R.string.adapter_post_toast_link_copied), es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
                         }
-                    } else if (selected.contains("Enregistrer")) {
+                    } else if (selected.contains("Enregistrer") || selected.contains("Retirer des enregistrés")) {
                         boolean saved = repo.toggleSavePost(post.getId(), currentUserId);
-                        es.dmoral.toasty.Toasty.info(context, saved ? "Publication enregistrée 🔖" : "Retirée des enregistrés", es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
+                        es.dmoral.toasty.Toasty.info(context, saved ? context.getString(R.string.adapter_post_toast_saved) : context.getString(R.string.adapter_post_toast_unsaved), es.dmoral.toasty.Toasty.LENGTH_SHORT).show();
                     } else if (selected.contains("Traduire")) {
                         GeminiHelper.showTranslateDialog(context, post.getContent());
                     }
                 })
                 .show();
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawableResource(R.drawable.bg_rounded_dialog);
+        }
     }
 
-    private void showReactionPopup(android.content.Context context, Post post) {
-        String[] reactions = new String[]{
-                "👍 J'aime",
-                "❤️ J'adore",
-                "😂 Haha",
-                "😮 Wouah",
-                "😢 Triste",
-                "😡 En colère",
-                "❌ Retirer ma réaction"
-        };
+    private static final String[] ALL_REACTION_EMOJIS = new String[]{
+        "👍", "❤️", "🥰", "😄", "😮", "😢", "😡",
+        "👁️", "👍🏽", "☝🏽", "🐘", "🦣", "🦏", "🐓", "🐦", "🦅",
+        "🍏", "⚽", "📚", "🔐", "🌟", "🐅", "🦮", "🐪", "🐫",
+        "🐿️", "🦔", "🦌", "⭐"
+    };
 
-        new AlertDialog.Builder(context)
-                .setTitle("Réagir à la publication")
-                .setItems(reactions, (dialog, which) -> {
-                    String selectedType = null;
-                    switch (which) {
-                        case 0: selectedType = "LIKE"; break;
-                        case 1: selectedType = "LOVE"; break;
-                        case 2: selectedType = "HAHA"; break;
-                        case 3: selectedType = "WOW"; break;
-                        case 4: selectedType = "SAD"; break;
-                        case 5: selectedType = "ANGRY"; break;
-                        case 6: selectedType = null; break;
-                    }
-                    if (listener != null) {
-                        listener.onReactionClick(post, selectedType);
-                    }
-                })
-                .show();
+    private void showReactionPopup(android.content.Context context, Post post) {
+        View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_reaction_picker, null);
+        AlertDialog dialog = new AlertDialog.Builder(context)
+                .setView(dialogView)
+                .create();
+
+        if (dialog.getWindow() != null) {
+            dialog.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        }
+
+        android.widget.LinearLayout container = dialogView.findViewById(R.id.layoutReactionsContainer);
+        if (container != null) {
+            for (String emoji : ALL_REACTION_EMOJIS) {
+                TextView tv = new TextView(context);
+                int size = (int) (44 * context.getResources().getDisplayMetrics().density);
+                tv.setLayoutParams(new android.widget.LinearLayout.LayoutParams(size, size));
+                tv.setGravity(android.view.Gravity.CENTER);
+                tv.setText(emoji);
+                tv.setTextSize(24f);
+                android.util.TypedValue outValue = new android.util.TypedValue();
+                context.getTheme().resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, outValue, true);
+                tv.setBackgroundResource(outValue.resourceId);
+                tv.setOnClickListener(v -> {
+                    String type = emoji;
+                    if ("👍".equals(emoji)) type = "LIKE";
+                    else if ("❤️".equals(emoji)) type = "LOVE";
+                    else if ("🥰".equals(emoji)) type = "CARE";
+                    else if ("😄".equals(emoji)) type = "HAHA";
+                    else if ("😮".equals(emoji)) type = "WOW";
+                    else if ("😢".equals(emoji)) type = "SAD";
+                    else if ("😡".equals(emoji)) type = "ANGRY";
+
+                    if (listener != null) listener.onReactionClick(post, type);
+                    dialog.dismiss();
+                });
+                container.addView(tv);
+            }
+        }
+
+        dialog.show();
     }
 
     @Override
@@ -446,10 +562,6 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
     /**
      * Formate et configure les hashtags (#) et mentions (@) cliquables dans un TextView.
      * Les hashtags ouvrent le filtre de recherche et les mentions redirigent vers le profil de l'utilisateur.
-     *
-     * @param textView Le TextView à formater.
-     * @param content  Le contenu texte original.
-     * @param context  Le contexte d'activité.
      */
     public static void setupClickableSpans(TextView textView, String content, android.content.Context context) {
         if (textView == null || content == null || content.trim().isEmpty()) return;
@@ -476,7 +588,7 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
                         }
                     } else if (match.startsWith("@")) {
                         String username = match.substring(1);
-                        Intent intent = new Intent(context, User2PageActivity.class);
+                        Intent intent = new Intent(context, UserPageActivity.class);
                         intent.putExtra("user_name", username);
                         context.startActivity(intent);
                     }
@@ -487,9 +599,9 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
                     super.updateDrawState(ds);
                     ds.setUnderlineText(false);
                     if (match.startsWith("#")) {
-                        ds.setColor(Color.parseColor("#2196F3"));
+                        ds.setColor(androidx.core.content.ContextCompat.getColor(textView.getContext(), R.color.text_color_bleu));
                     } else {
-                        ds.setColor(Color.parseColor("#4CAF50"));
+                        ds.setColor(androidx.core.content.ContextCompat.getColor(textView.getContext(), R.color.green));
                     }
                 }
             };
@@ -501,19 +613,26 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         textView.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
     }
 
-    private String formatTime(String dateTime) {
+    private String formatTime(String dateTime, android.content.Context context) {
         try {
             if (dateTime == null || dateTime.trim().isEmpty()) {
-                return "À l'instant";
+                return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
             }
             SimpleDateFormat inputFormat = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
             Date date = inputFormat.parse(dateTime);
-            if (date == null) return "À l'instant";
+            if (date == null) return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
 
-            SimpleDateFormat outputFormat = new SimpleDateFormat("dd/MM à HH:mm", Locale.getDefault());
-            return outputFormat.format(date);
+            SimpleDateFormat dateFormat = new SimpleDateFormat("dd/MM", Locale.getDefault());
+            SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
+            String dateStr = dateFormat.format(date);
+            String timeStr = timeFormat.format(date);
+
+            if (context != null) {
+                return context.getString(R.string.post_time_at_format, dateStr, timeStr);
+            }
+            return dateStr + " à " + timeStr;
         } catch (Exception e) {
-            return "À l'instant";
+            return context != null ? context.getString(R.string.adapter_time_just_now) : "À l'instant";
         }
     }
 
@@ -530,6 +649,10 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         View layoutSensitiveOverlay;
         Button btnRevealSensitive;
 
+        View layoutPostMultiImageGrid;
+        ImageView imgGrid1, imgGrid2, imgGrid3, imgGrid4;
+        TextView tvMorePhotosOverlay;
+
         View layoutPostVideo;
         ImageView imgPostVideoThumbnail;
         ImageView ibPlayPostVideo;
@@ -539,6 +662,10 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
         Button btnSharePost;
         Button btnReportPost;
         TextView tvLikesCount;
+        TextView tvPostReportCount;
+        View layoutMurDeUser2;
+        TextView publicationMurU2;
+        TextView nomDeUser2;
 
         public PostViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -554,6 +681,13 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
             layoutSensitiveOverlay = itemView.findViewById(R.id.layoutSensitiveOverlay);
             btnRevealSensitive = itemView.findViewById(R.id.btnRevealSensitive);
 
+            layoutPostMultiImageGrid = itemView.findViewById(R.id.layoutPostMultiImageGrid);
+            imgGrid1 = itemView.findViewById(R.id.imgGrid1);
+            imgGrid2 = itemView.findViewById(R.id.imgGrid2);
+            imgGrid3 = itemView.findViewById(R.id.imgGrid3);
+            imgGrid4 = itemView.findViewById(R.id.imgGrid4);
+            tvMorePhotosOverlay = itemView.findViewById(R.id.tvMorePhotosOverlay);
+
             layoutPostVideo = itemView.findViewById(R.id.layoutPostVideo);
             imgPostVideoThumbnail = itemView.findViewById(R.id.imgPostVideoThumbnail);
             ibPlayPostVideo = itemView.findViewById(R.id.ibPlayPostVideo);
@@ -563,6 +697,10 @@ public class PostAdapter extends RecyclerView.Adapter<PostAdapter.PostViewHolder
             btnSharePost = itemView.findViewById(R.id.btnSharePost);
             btnReportPost = itemView.findViewById(R.id.btnReportPost);
             tvLikesCount = itemView.findViewById(R.id.tvLikesCount);
+            tvPostReportCount = itemView.findViewById(R.id.tvPostReportCount);
+            layoutMurDeUser2 = itemView.findViewById(R.id.layout_mur_de_user2);
+            publicationMurU2 = itemView.findViewById(R.id.publicationMurU2);
+            nomDeUser2 = itemView.findViewById(R.id.nom_de_user2);
         }
     }
 }

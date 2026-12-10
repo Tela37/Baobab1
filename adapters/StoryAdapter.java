@@ -168,10 +168,10 @@ public class StoryAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 group = friendStoryGroupList.get(friendIndex);
             }
 
-            storyHolder.tvStoryAuthorName.setText(isOwnStory ? "Votre story" : group.getUserName());
+            storyHolder.tvStoryAuthorName.setText(isOwnStory ? holder.itemView.getContext().getString(R.string.adapter_story_yours) : group.getUserName());
 
             if (storyHolder.tvStoryRemainingTime != null) {
-                String remaining = td.teladoum.baobab.utils.TimeUtils.getRemainingTimeText(group.getLatestCreatedAt());
+                String remaining = td.teladoum.baobab.utils.TimeUtils.getRemainingTimeText(holder.itemView.getContext(), group.getLatestCreatedAt());
                 storyHolder.tvStoryRemainingTime.setText(remaining);
             }
 

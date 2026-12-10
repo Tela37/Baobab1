@@ -35,23 +35,11 @@ public class QuizActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        androidx.activity.EdgeToEdge.enable(this);
+        //   androidx.activity.EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_quiz);
 
-        // 2. Ajuster les paddings pour ne pas recouvrir le contenu sous les barres système
-        android.view.View mainContainer = findViewById(getResources().getIdentifier("main_container", "id", getPackageName()));
-        if (mainContainer == null) {
-            mainContainer = findViewById(android.R.id.content);
-        }
-        if (mainContainer != null) {
-            androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(mainContainer, (v, insets) -> {
-                androidx.core.graphics.Insets statusBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.statusBars());
-                androidx.core.graphics.Insets navBarInsets = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.navigationBars());
-                v.setPadding(0, statusBarInsets.top, 0, navBarInsets.bottom);
-                return insets;
-            });
-        }
+        td.teladoum.baobab.utils.WindowUtils.setupEdgeToEdge(this);
 
         WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
@@ -64,7 +52,7 @@ public class QuizActivity extends AppCompatActivity {
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
-            getSupportActionBar().setTitle("Quiz de Révision ❓");
+            getSupportActionBar().setTitle(R.string.title_quiz_revision);
         }
 
         viewModel = new ViewModelProvider(this).get(LearningViewModel.class);
@@ -88,7 +76,7 @@ public class QuizActivity extends AppCompatActivity {
         btnNextQuestion.setOnClickListener(v -> {
             int selectedId = radioGroupOptions.getCheckedRadioButtonId();
             if (selectedId == -1) {
-                Toast.makeText(this, "Veuillez sélectionner une réponse", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.toast_select_answer, Toast.LENGTH_SHORT).show();
                 return;
             }
 
@@ -101,16 +89,16 @@ public class QuizActivity extends AppCompatActivity {
             QuizQuestion current = questionList.get(currentIndex);
             if (selectedOptionIndex == current.getCorrectOptionIndex()) {
                 score++;
-                Toast.makeText(this, "Bonne réponse ! 🎉", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, R.string.toast_correct_answer, Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "Mauvaise réponse. " + current.getExplanation(), Toast.LENGTH_LONG).show();
+                Toast.makeText(this, getString(R.string.toast_wrong_answer_format, current.getExplanation()), Toast.LENGTH_LONG).show();
             }
 
             currentIndex++;
             if (currentIndex < questionList.size()) {
                 showQuestion(currentIndex);
             } else {
-                tvQuestion.setText("Quiz terminé ! Votre score : " + score + "/" + questionList.size());
+                tvQuestion.setText(getString(R.string.quiz_finished_score_format, score, questionList.size()));
                 radioGroupOptions.setVisibility(android.view.View.GONE);
                 btnNextQuestion.setEnabled(false);
             }
@@ -122,14 +110,14 @@ public class QuizActivity extends AppCompatActivity {
     private void showQuestion(int index) {
         if (questionList == null || index >= questionList.size()) return;
         QuizQuestion q = questionList.get(index);
-        tvQuestion.setText("Question " + (index + 1) + "/" + questionList.size() + "\n\n" + q.getQuestion());
+        tvQuestion.setText(getString(R.string.quiz_question_format, index + 1, questionList.size(), q.getQuestion()));
         List<String> options = q.getOptions();
         if (options.size() > 0) rbOpt1.setText(options.get(0));
         if (options.size() > 1) rbOpt2.setText(options.get(1));
         if (options.size() > 2) rbOpt3.setText(options.get(2));
         if (options.size() > 3) rbOpt4.setText(options.get(3));
         radioGroupOptions.clearCheck();
-        tvQuizScore.setText("Score : " + score);
+        tvQuizScore.setText(getString(R.string.quiz_score_format, score));
     }
 
     @Override

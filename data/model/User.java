@@ -25,11 +25,12 @@ public class User {
     private String gender;
     private String bio;
     private boolean isAdmin;
+    private boolean isSuperAdmin;
     private boolean isVerified;
+    private boolean isFondateur;
     private boolean isOnline;
     private String lastSeen;
     private String fcmToken;
-    private String badge;
 
     public User() {
     }
@@ -171,19 +172,50 @@ public class User {
     }
 
     public boolean isAdmin() {
+        if (isFondateur || isSuperAdmin || id == 1) return true;
         return isAdmin;
     }
 
     public void setAdmin(boolean admin) {
         isAdmin = admin;
+        if (admin) {
+            isVerified = true;
+        }
+    }
+
+    public boolean isSuperAdmin() {
+        if (isFondateur || id == 1) return true;
+        return isSuperAdmin;
+    }
+
+    public void setSuperAdmin(boolean superAdmin) {
+        isSuperAdmin = superAdmin;
+        if (superAdmin) {
+            isAdmin = true;
+            isVerified = true;
+        }
     }
 
     public boolean isVerified() {
+        if (isFondateur || isSuperAdmin || isAdmin || id == 1) return true;
         return isVerified;
     }
 
     public void setVerified(boolean verified) {
         isVerified = verified;
+    }
+
+    public boolean isFondateur() {
+        return isFondateur;
+    }
+
+    public void setFondateur(boolean fondateur) {
+        isFondateur = fondateur;
+        if (fondateur) {
+            isSuperAdmin = true;
+            isAdmin = true;
+            isVerified = true;
+        }
     }
 
     public boolean isOnline() {
@@ -208,13 +240,5 @@ public class User {
 
     public void setFcmToken(String fcmToken) {
         this.fcmToken = fcmToken;
-    }
-
-    public String getBadge() {
-        return badge;
-    }
-
-    public void setBadge(String badge) {
-        this.badge = badge;
     }
 }

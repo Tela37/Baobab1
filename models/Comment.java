@@ -18,6 +18,7 @@ public class Comment {
     private boolean isLikedByCurrentUser;
     private String userReactionType;
     private String createdAt;
+    private int reportCount = 0;
 
     public Comment() {
     }
@@ -138,6 +139,14 @@ public class Comment {
 
     public void setImagePath(String imagePath) {
         this.imagePath = imagePath;
+    }
+
+    public int getReportCount() {
+        return reportCount;
+    }
+
+    public void setReportCount(int reportCount) {
+        this.reportCount = reportCount;
     }
 }
 

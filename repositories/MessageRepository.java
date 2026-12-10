@@ -14,15 +14,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-import td.teladoum.baobab.db.AppDatabase;
-import td.teladoum.baobab.db.entities.MessageEntity;
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.Message;
 import td.teladoum.baobab.utils.TimeUtils;
 
 
 /**
- * Repository Cloud-Native pour la gestion des messages exclusivement via Realtime Database.
+ * Repository Cloud-Native pour la gestion des messages exclusivement via Realtime Database avec mise en cache locale.
  */
 public class MessageRepository {
 
@@ -32,12 +30,69 @@ public class MessageRepository {
     private static final String PREF_OFFLINE_MESSAGES = "baobab_offline_messages_pref";
     private static final String KEY_OFFLINE_MESSAGES_JSON = "offline_messages_json";
 
+    private static final String PREF_CACHED_MESSAGES = "baobab_cached_messages_pref";
+    private static final String KEY_CACHED_MESSAGES_MAP_JSON = "cached_messages_map_json";
+
     public MessageRepository(Context context) {
         this.context = context != null ? context.getApplicationContext() : null;
+        if (this.context != null) {
+            loadAllCachedMessages(this.context);
+        }
     }
 
     public MessageRepository(Object unused) {
         this.context = null;
+    }
+
+    public static void saveCachedMessages(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREF_CACHED_MESSAGES, Context.MODE_PRIVATE);
+            JSONObject mapObj = new JSONObject();
+            for (Map.Entry<Integer, List<Message>> entry : messageCache.entrySet()) {
+                JSONArray array = new JSONArray();
+                List<Message> list = entry.getValue();
+                if (list != null) {
+                    synchronized (list) {
+                        for (Message m : list) {
+                            JSONObject obj = messageToJson(m);
+                            if (obj != null) {
+                                array.put(obj);
+                            }
+                        }
+                    }
+                }
+                mapObj.put(String.valueOf(entry.getKey()), array);
+            }
+            prefs.edit().putString(KEY_CACHED_MESSAGES_MAP_JSON, mapObj.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static void loadAllCachedMessages(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREF_CACHED_MESSAGES, Context.MODE_PRIVATE);
+            String jsonStr = prefs.getString(KEY_CACHED_MESSAGES_MAP_JSON, "{}");
+            JSONObject mapObj = new JSONObject(jsonStr);
+            java.util.Iterator<String> keys = mapObj.keys();
+            while (keys.hasNext()) {
+                String convIdStr = keys.next();
+                try {
+                    int convId = Integer.parseInt(convIdStr);
+                    JSONArray array = mapObj.getJSONArray(convIdStr);
+                    List<Message> list = Collections.synchronizedList(new ArrayList<>());
+                    for (int i = 0; i < array.length(); i++) {
+                        JSONObject obj = array.getJSONObject(i);
+                        Message m = jsonToMessage(obj);
+                        if (m != null) {
+                            list.add(m);
+                        }
+                    }
+                    sortMessagesChronologically(list);
+                    messageCache.put(convId, list);
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
     }
 
     public static boolean isNetworkAvailable(Context context) {
@@ -77,7 +132,7 @@ public class MessageRepository {
             return false;
         }
 
-        int msgId = Math.abs((conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode());
+        int msgId = (int) (Math.abs((long) (conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode()) % Integer.MAX_VALUE) + 1;
         String createdAt = TimeUtils.getCurrentLocalDateTime();
 
         Message msg = new Message(
@@ -97,25 +152,43 @@ public class MessageRepository {
 
         List<Message> list = messageCache.computeIfAbsent(conversationId, k -> Collections.synchronizedList(new ArrayList<>()));
         list.add(msg);
+        saveMessagesToRoom(context, list);
+        saveCachedMessages(context);
 
-        boolean synced = false;
         if (isNetworkAvailable(context)) {
             try {
                 FirebaseHelper.getInstance().syncMessageToRealtimeDb(conversationId, msg);
-                synced = true;
             } catch (Exception e) {
                 saveOfflineMessage(context, msg);
-                synced = false;
-                td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
             }
         } else {
             saveOfflineMessage(context, msg);
-            synced = false;
-            td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
         }
 
-        saveMessagesToRoom(context, list, synced);
+        return true;
+    }
 
+    public boolean sendCallMessage(int conversationId, int senderId, String callType, String callStatus, long durationSeconds) {
+        int msgId = (int) (Math.abs((long) (conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode()) % Integer.MAX_VALUE) + 1;
+        String createdAt = TimeUtils.getCurrentLocalDateTime();
+
+        Message msg = new Message(msgId, conversationId, senderId, "", createdAt);
+        msg.setCallMessage(true);
+        msg.setVideoCall("VIDEO".equalsIgnoreCase(callType));
+        msg.setCallStatus(callStatus);
+        msg.setCallDurationSeconds((int) durationSeconds);
+
+        List<Message> list = messageCache.computeIfAbsent(conversationId, k -> Collections.synchronizedList(new ArrayList<>()));
+        list.add(msg);
+        sortMessagesChronologically(list);
+        saveMessagesToRoom(context, list);
+        saveCachedMessages(context);
+
+        if (isNetworkAvailable(context)) {
+            try {
+                FirebaseHelper.getInstance().syncMessageToRealtimeDb(conversationId, msg);
+            } catch (Exception ignored) {}
+        }
         return true;
     }
 
@@ -125,7 +198,7 @@ public class MessageRepository {
 
     public boolean sendVideoMessage(int conversationId, int senderId, String videoPath, Integer replyToMessageId, String replyToText) {
         if (videoPath == null || videoPath.trim().isEmpty()) return false;
-        int msgId = Math.abs((conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode());
+        int msgId = (int) (Math.abs((long) (conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode()) % Integer.MAX_VALUE) + 1;
         String createdAt = TimeUtils.getCurrentLocalDateTime();
 
         Message msg = new Message(msgId, conversationId, senderId, "", createdAt);
@@ -135,24 +208,18 @@ public class MessageRepository {
 
         List<Message> list = messageCache.computeIfAbsent(conversationId, k -> Collections.synchronizedList(new ArrayList<>()));
         list.add(msg);
+        saveMessagesToRoom(context, list);
+        saveCachedMessages(context);
 
-        boolean synced = false;
         if (isNetworkAvailable(context)) {
             try {
                 FirebaseHelper.getInstance().syncMessageToRealtimeDb(conversationId, msg);
-                synced = true;
             } catch (Exception e) {
                 saveOfflineMessage(context, msg);
-                synced = false;
-                td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
             }
         } else {
             saveOfflineMessage(context, msg);
-            synced = false;
-            td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
         }
-
-        saveMessagesToRoom(context, list, synced);
 
         return true;
     }
@@ -163,7 +230,7 @@ public class MessageRepository {
 
     public boolean sendAudioMessage(int conversationId, int senderId, String audioPath, Integer replyToMessageId, String replyToText) {
         if (audioPath == null || audioPath.trim().isEmpty()) return false;
-        int msgId = Math.abs((conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode());
+        int msgId = (int) (Math.abs((long) (conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode()) % Integer.MAX_VALUE) + 1;
         String createdAt = TimeUtils.getCurrentLocalDateTime();
 
         Message msg = new Message(msgId, conversationId, senderId, "", createdAt);
@@ -173,24 +240,18 @@ public class MessageRepository {
 
         List<Message> list = messageCache.computeIfAbsent(conversationId, k -> Collections.synchronizedList(new ArrayList<>()));
         list.add(msg);
+        saveMessagesToRoom(context, list);
+        saveCachedMessages(context);
 
-        boolean synced = false;
         if (isNetworkAvailable(context)) {
             try {
                 FirebaseHelper.getInstance().syncMessageToRealtimeDb(conversationId, msg);
-                synced = true;
             } catch (Exception e) {
                 saveOfflineMessage(context, msg);
-                synced = false;
-                td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
             }
         } else {
             saveOfflineMessage(context, msg);
-            synced = false;
-            td.teladoum.baobab.workers.BaobabSyncScheduler.triggerImmediateSync(context);
         }
-
-        saveMessagesToRoom(context, list, synced);
 
         return true;
     }
@@ -260,6 +321,7 @@ public class MessageRepository {
             }
         }
         saveAllOfflineMessages(context, remaining);
+        saveCachedMessages(context);
         return syncedCount;
     }
 
@@ -387,6 +449,7 @@ public class MessageRepository {
                     sortMessagesChronologically(existing);
                 }
                 saveMessagesToRoom(context, existing);
+                saveCachedMessages(context);
 
                 if (onComplete != null) {
                     onComplete.run();
@@ -416,16 +479,32 @@ public class MessageRepository {
             com.google.firebase.database.ValueEventListener listener = new com.google.firebase.database.ValueEventListener() {
                 @Override
                 public void onDataChange(@androidx.annotation.NonNull com.google.firebase.database.DataSnapshot snapshot) {
+                    List<Message> existingList = messageCache.get(conversationId);
+                    Map<Integer, Boolean> readStatusMap = new java.util.HashMap<>();
+                    if (existingList != null) {
+                        synchronized (existingList) {
+                            for (Message m : existingList) {
+                                if (m.isRead()) {
+                                    readStatusMap.put(m.getId(), true);
+                                }
+                            }
+                        }
+                    }
+
                     List<Message> fetched = Collections.synchronizedList(new ArrayList<>());
                     for (com.google.firebase.database.DataSnapshot snap : snapshot.getChildren()) {
                         Message msg = snap.getValue(Message.class);
                         if (msg != null) {
+                            if (Boolean.TRUE.equals(readStatusMap.get(msg.getId()))) {
+                                msg.setRead(true);
+                            }
                             fetched.add(msg);
                         }
                     }
                     sortMessagesChronologically(fetched);
                     messageCache.put(conversationId, fetched);
                     saveMessagesToRoom(context, fetched);
+                    saveCachedMessages(context);
                     if (onComplete != null) {
                         onComplete.run();
                     }
@@ -448,48 +527,10 @@ public class MessageRepository {
     }
 
     public static void saveMessagesToRoom(Context context, List<Message> messages) {
-        saveMessagesToRoom(context, messages, true);
-    }
-
-    public static void saveMessagesToRoom(Context context, List<Message> messages, boolean isSynced) {
-        if (context == null || messages == null) return;
-        new Thread(() -> {
-            try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    List<MessageEntity> entities = new ArrayList<>();
-                    for (Message m : messages) {
-                        MessageEntity entity = MessageEntity.fromModel(m, isSynced);
-                        if (entity != null) entities.add(entity);
-                    }
-                    db.messageDao().insertMessages(entities);
-                }
-            } catch (Exception ignored) {}
-        }).start();
     }
 
     public List<Message> getMessages(int conversationId) {
         List<Message> list = messageCache.get(conversationId);
-        if ((list == null || list.isEmpty()) && context != null) {
-            try {
-                AppDatabase db = AppDatabase.getInstance(context);
-                if (db != null) {
-                    List<MessageEntity> entities = db.messageDao().getMessagesForConversation(conversationId);
-                    if (entities != null && !entities.isEmpty()) {
-                        List<Message> loaded = new ArrayList<>();
-                        for (MessageEntity entity : entities) {
-                            Message m = entity.toModel();
-                            if (m != null) loaded.add(m);
-                        }
-                        if (list == null) {
-                            list = Collections.synchronizedList(new ArrayList<>());
-                            messageCache.put(conversationId, list);
-                        }
-                        list.addAll(loaded);
-                    }
-                }
-            } catch (Exception ignored) {}
-        }
         if (list == null) return new ArrayList<>();
         synchronized (list) {
             List<Message> copy = new ArrayList<>(list);
@@ -505,6 +546,7 @@ public class MessageRepository {
                     if (msg.getId() == messageId) {
                         msg.setReaction(reaction);
                         saveMessagesToRoom(context, list);
+                        saveCachedMessages(context);
                         if (isNetworkAvailable(context)) {
                             FirebaseHelper.getInstance().syncMessageReactionToRealtimeDb(messageId, userId, reaction);
                         }
@@ -533,6 +575,7 @@ public class MessageRepository {
                         msg.setImagePath(null);
                         msg.setVideoPath(null);
                         msg.setAudioPath(null);
+                        saveCachedMessages(context);
                         if (isNetworkAvailable(context)) {
                             FirebaseHelper.getInstance().syncMessageToRealtimeDb(msg.getConversationId(), msg);
                         }
@@ -547,12 +590,18 @@ public class MessageRepository {
     public void markMessagesAsRead(int conversationId, int currentUserId) {
         List<Message> list = messageCache.get(conversationId);
         if (list != null) {
+            boolean changed = false;
             synchronized (list) {
                 for (Message msg : list) {
-                    if (msg.getSenderId() != currentUserId) {
+                    if (msg.getSenderId() != currentUserId && !msg.isRead()) {
                         msg.setRead(true);
+                        changed = true;
+                        FirebaseHelper.getInstance().syncMessageToRealtimeDb(conversationId, msg);
                     }
                 }
+            }
+            if (changed) {
+                saveCachedMessages(context);
             }
         }
     }
@@ -585,6 +634,7 @@ public class MessageRepository {
 
     public boolean clearConversationMessages(int conversationId) {
         messageCache.remove(conversationId);
+        saveCachedMessages(context);
         return true;
     }
 
@@ -598,6 +648,7 @@ public class MessageRepository {
                             return false;
                         }
                         msg.setMessage(newText.trim());
+                        saveCachedMessages(context);
                         if (isNetworkAvailable(context)) {
                             FirebaseHelper.getInstance().syncMessageToRealtimeDb(msg.getConversationId(), msg);
                         }
@@ -622,5 +673,10 @@ public class MessageRepository {
         }
         return unread;
     }
-}
 
+    public static void clearCaches() {
+        messageCache.clear();
+        messageListenersMap.clear();
+        oldestMessageKeysMap.clear();
+    }
+}

@@ -11,7 +11,6 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 
 import java.io.BufferedInputStream;
-import java.io.BufferedOutputStream;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -67,10 +66,13 @@ public class ImageUtils {
                 return null;
             }
 
-            try (BufferedOutputStream outputStream = new BufferedOutputStream(new FileOutputStream(destinationFile))) {
-                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, outputStream);
-                outputStream.flush();
-            }
+            FileOutputStream outputStream = new FileOutputStream(destinationFile);
+            bitmap.compress(Bitmap.CompressFormat.JPEG, 90, outputStream);
+            outputStream.flush();
+            outputStream.close();
+
+            // Enregistrer une copie directement dans la racine publique des photos (Pictures/BaobabTD) sans forcer de toast d'erreur
+            saveBitmapToDownloads(context, bitmap, false);
 
             return destinationFile.getAbsolutePath();
 
@@ -98,15 +100,18 @@ public class ImageUtils {
             if (rawInputStream == null) {
                 return null;
             }
-            try (InputStream inputStream = new BufferedInputStream(rawInputStream);
-                 BufferedOutputStream outputStream = new BufferedOutputStream(new FileOutputStream(destinationFile))) {
-                byte[] buffer = new byte[8192];
-                int bytesRead;
-                while ((bytesRead = inputStream.read(buffer)) != -1) {
-                    outputStream.write(buffer, 0, bytesRead);
-                }
-                outputStream.flush();
+            InputStream inputStream = new BufferedInputStream(rawInputStream);
+
+            FileOutputStream outputStream = new FileOutputStream(destinationFile);
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = inputStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, bytesRead);
             }
+
+            inputStream.close();
+            outputStream.flush();
+            outputStream.close();
 
             return destinationFile.getAbsolutePath();
 
@@ -134,15 +139,18 @@ public class ImageUtils {
             if (rawInputStream == null) {
                 return null;
             }
-            try (InputStream inputStream = new BufferedInputStream(rawInputStream);
-                 BufferedOutputStream outputStream = new BufferedOutputStream(new FileOutputStream(destinationFile))) {
-                byte[] buffer = new byte[8192];
-                int bytesRead;
-                while ((bytesRead = inputStream.read(buffer)) != -1) {
-                    outputStream.write(buffer, 0, bytesRead);
-                }
-                outputStream.flush();
+            InputStream inputStream = new BufferedInputStream(rawInputStream);
+
+            FileOutputStream outputStream = new FileOutputStream(destinationFile);
+            byte[] buffer = new byte[8192];
+            int bytesRead;
+            while ((bytesRead = inputStream.read(buffer)) != -1) {
+                outputStream.write(buffer, 0, bytesRead);
             }
+
+            inputStream.close();
+            outputStream.flush();
+            outputStream.close();
 
             return destinationFile.getAbsolutePath();
 
@@ -199,34 +207,11 @@ public class ImageUtils {
     public static String uriToBase64(Context context, Uri uri) {
         if (context == null || uri == null) return null;
         try {
-            BitmapFactory.Options options = new BitmapFactory.Options();
-            options.inJustDecodeBounds = true;
-            InputStream stream1 = context.getContentResolver().openInputStream(uri);
-            if (stream1 != null) {
-                BitmapFactory.decodeStream(stream1, null, options);
-                stream1.close();
-            }
-
-            int width = options.outWidth;
-            int height = options.outHeight;
-            int inSampleSize = 1;
-            int maxDim = 800;
-
-            if (width > maxDim || height > maxDim) {
-                final int halfHeight = height / 2;
-                final int halfWidth = width / 2;
-                while ((halfHeight / inSampleSize) >= maxDim && (halfWidth / inSampleSize) >= maxDim) {
-                    inSampleSize *= 2;
-                }
-            }
-
-            options.inJustDecodeBounds = false;
-            options.inSampleSize = inSampleSize;
-            InputStream stream2 = context.getContentResolver().openInputStream(uri);
-            if (stream2 == null) return null;
-            Bitmap bitmap = BitmapFactory.decodeStream(stream2, null, options);
-            stream2.close();
-
+            InputStream rawInputStream = context.getContentResolver().openInputStream(uri);
+            if (rawInputStream == null) return null;
+            InputStream inputStream = new BufferedInputStream(rawInputStream);
+            Bitmap bitmap = BitmapFactory.decodeStream(inputStream);
+            inputStream.close();
             return bitmapToBase64(bitmap);
         } catch (Exception e) {
             e.printStackTrace();
@@ -349,21 +334,6 @@ public class ImageUtils {
         return false;
     }
 
-    private static Object getGlideModel(String imagePath) {
-        if (isBase64Image(imagePath)) {
-            try {
-                String cleanBase64 = imagePath.trim();
-                if (cleanBase64.contains(",")) {
-                    cleanBase64 = cleanBase64.substring(cleanBase64.indexOf(",") + 1);
-                }
-                return android.util.Base64.decode(cleanBase64, android.util.Base64.DEFAULT);
-            } catch (Exception e) {
-                return imagePath;
-            }
-        }
-        return imagePath;
-    }
-
     public static void loadProfileImage(Context context, String imagePath, ImageView imageView) {
         if (imageView == null) return;
 
@@ -375,6 +345,16 @@ public class ImageUtils {
             return;
         }
 
+        if (isBase64Image(imagePath)) {
+            Bitmap b = decodeBase64ToBitmap(imagePath);
+            if (b != null) {
+                imageView.setImageBitmap(b);
+            } else {
+                imageView.setImageResource(R.drawable.ic_profile);
+            }
+            return;
+        }
+
         if (targetContext == null) {
             imageView.setImageResource(R.drawable.ic_profile);
             return;
@@ -382,7 +362,7 @@ public class ImageUtils {
 
         try {
             Glide.with(targetContext)
-                    .load(getGlideModel(imagePath))
+                    .load(imagePath)
                     .placeholder(R.drawable.ic_profile)
                     .error(R.drawable.ic_profile)
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -403,6 +383,16 @@ public class ImageUtils {
             return;
         }
 
+        if (isBase64Image(imagePath)) {
+            Bitmap b = decodeBase64ToBitmap(imagePath);
+            if (b != null) {
+                imageView.setImageBitmap(b);
+            } else {
+                imageView.setImageDrawable(null);
+            }
+            return;
+        }
+
         if (targetContext == null) {
             imageView.setImageDrawable(null);
             return;
@@ -410,7 +400,7 @@ public class ImageUtils {
 
         try {
             Glide.with(targetContext)
-                    .load(getGlideModel(imagePath))
+                    .load(imagePath)
                     .placeholder(android.R.color.transparent)
                     .error(android.R.color.transparent)
                     .diskCacheStrategy(DiskCacheStrategy.ALL)
@@ -431,6 +421,16 @@ public class ImageUtils {
             return;
         }
 
+        if (isBase64Image(imagePath)) {
+            Bitmap b = decodeBase64ToBitmap(imagePath);
+            if (b != null) {
+                imageView.setImageBitmap(b);
+            } else {
+                imageView.setImageDrawable(null);
+            }
+            return;
+        }
+
         if (targetContext == null) {
             imageView.setImageDrawable(null);
             return;
@@ -438,7 +438,7 @@ public class ImageUtils {
 
         try {
             Glide.with(targetContext)
-                    .load(getGlideModel(imagePath))
+                    .load(imagePath)
                     .centerCrop()
                     .placeholder(R.drawable.ic_baobab_logo)
                     .error(R.drawable.ic_baobab_logo)
@@ -460,6 +460,16 @@ public class ImageUtils {
             return;
         }
 
+        if (isBase64Image(imagePath)) {
+            Bitmap b = decodeBase64ToBitmap(imagePath);
+            if (b != null) {
+                imageView.setImageBitmap(b);
+            } else {
+                imageView.setImageResource(R.drawable.ic_profile);
+            }
+            return;
+        }
+
         if (targetContext == null) {
             imageView.setImageResource(R.drawable.ic_profile);
             return;
@@ -467,7 +477,7 @@ public class ImageUtils {
 
         try {
             Glide.with(targetContext)
-                    .load(getGlideModel(imagePath))
+                    .load(imagePath)
                     .centerCrop()
                     .placeholder(R.drawable.ic_profile)
                     .error(R.drawable.ic_profile)
@@ -550,10 +560,13 @@ public class ImageUtils {
         try {
             File sourceFile = new File(imagePath);
             if (sourceFile.exists()) {
-                Bitmap bitmap = BitmapFactory.decodeFile(sourceFile.getAbsolutePath());
-                if (bitmap != null) {
-                    saveBitmapToDownloads(context, bitmap);
-                    return;
+                try (InputStream rawInputStream = new java.io.FileInputStream(sourceFile);
+                     BufferedInputStream bufferedInputStream = new BufferedInputStream(rawInputStream)) {
+                    Bitmap bitmap = BitmapFactory.decodeStream(bufferedInputStream);
+                    if (bitmap != null) {
+                        saveBitmapToDownloads(context, bitmap, true);
+                        return;
+                    }
                 }
             }
 
@@ -563,7 +576,7 @@ public class ImageUtils {
                     .into(new com.bumptech.glide.request.target.CustomTarget<Bitmap>() {
                         @Override
                         public void onResourceReady(@androidx.annotation.NonNull Bitmap resource, com.bumptech.glide.request.transition.Transition<? super Bitmap> transition) {
-                            saveBitmapToDownloads(context, resource);
+                            saveBitmapToDownloads(context, resource, true);
                         }
                         @Override
                         public void onLoadCleared(@androidx.annotation.Nullable android.graphics.drawable.Drawable placeholder) {}
@@ -575,6 +588,10 @@ public class ImageUtils {
     }
 
     private static void saveBitmapToDownloads(Context context, Bitmap bitmap) {
+        saveBitmapToDownloads(context, bitmap, true);
+    }
+
+    private static void saveBitmapToDownloads(Context context, Bitmap bitmap, boolean showToast) {
         try {
             String filename = "BaobabTD_" + System.currentTimeMillis() + ".jpg";
             android.content.ContentValues values = new android.content.ContentValues();
@@ -591,13 +608,68 @@ public class ImageUtils {
                     bitmap.compress(Bitmap.CompressFormat.JPEG, 100, out);
                     out.flush();
                     out.close();
-                    es.dmoral.toasty.Toasty.success(context, "Image téléchargée dans Téléchargements/BaobabTD 📥", android.widget.Toast.LENGTH_SHORT).show();
+                    if (showToast) {
+                        es.dmoral.toasty.Toasty.success(context, "Image téléchargée dans Téléchargements/BaobabTD 📥", android.widget.Toast.LENGTH_SHORT).show();
+                    }
                 }
             }
         } catch (Exception e) {
             e.printStackTrace();
-            es.dmoral.toasty.Toasty.error(context, "Erreur lors de l'enregistrement", android.widget.Toast.LENGTH_SHORT).show();
+            if (showToast) {
+                es.dmoral.toasty.Toasty.error(context, "Erreur lors de l'enregistrement", android.widget.Toast.LENGTH_SHORT).show();
+            }
         }
+    }
+
+    public static com.canhub.cropper.CropImageOptions getDefaultCropImageOptions(Context context) {
+        com.canhub.cropper.CropImageOptions options = new com.canhub.cropper.CropImageOptions();
+        options.guidelines = com.canhub.cropper.CropImageView.Guidelines.ON;
+        options.cropMenuCropButtonTitle = context != null ? context.getString(R.string.validate_code) : "Valider";
+        options.activityTitle = context != null ? context.getString(R.string.title_crop_image) : "Recadrer";
+        options.scaleType = com.canhub.cropper.CropImageView.ScaleType.FIT_CENTER;
+        options.autoZoomEnabled = false;
+        options.initialCropWindowPaddingRatio = 0.12f; // Marge pour éviter que le cadran ne se confonde avec les bords de l'écran
+        options.borderLineColor = android.graphics.Color.WHITE;
+        options.guidelinesColor = android.graphics.Color.argb(200, 255, 255, 255);
+        options.borderCornerColor = android.graphics.Color.WHITE;
+        if (context != null) {
+            options.activityBackgroundColor = androidx.core.content.ContextCompat.getColor(context, R.color.black);
+            options.toolbarColor = androidx.core.content.ContextCompat.getColor(context, R.color.colorPrimary);
+            options.toolbarTintColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
+            options.toolbarTitleColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
+            options.activityMenuTextColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
+            options.activityMenuIconColor = androidx.core.content.ContextCompat.getColor(context, R.color.white);
+        } else {
+            options.activityBackgroundColor = android.graphics.Color.parseColor("#1E1E1E");
+            options.toolbarColor = android.graphics.Color.parseColor("#2E7D32");
+            options.toolbarTintColor = android.graphics.Color.WHITE;
+            options.toolbarTitleColor = android.graphics.Color.WHITE;
+            options.activityMenuTextColor = android.graphics.Color.WHITE;
+            options.activityMenuIconColor = android.graphics.Color.WHITE;
+        }
+        options.imageSourceIncludeCamera = false;
+        options.imageSourceIncludeGallery = true;
+        return options;
+    }
+
+    public static com.canhub.cropper.CropImageOptions getDefaultCropImageOptions() {
+        return getDefaultCropImageOptions(null);
+    }
+
+    public static CharSequence formatNameWithVerifiedBadge(Context context, String name, boolean isVerified) {
+        if (name == null) name = "";
+        if (!isVerified) {
+            return name;
+        }
+        String textWithBadge = name + "  ";
+        android.text.SpannableString spannableString = new android.text.SpannableString(textWithBadge);
+        android.graphics.drawable.Drawable d = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_verified_badge);
+        if (d != null) {
+            int size = (int) (18 * context.getResources().getDisplayMetrics().density);
+            d.setBounds(0, 0, size, size);
+            spannableString.setSpan(new android.text.style.ImageSpan(d, android.text.style.DynamicDrawableSpan.ALIGN_CENTER), textWithBadge.length() - 1, textWithBadge.length(), android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return spannableString;
     }
 }
 
