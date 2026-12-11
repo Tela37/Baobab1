@@ -419,6 +419,21 @@ public class ChatActivity extends AppCompatActivity {
         tvReplyTextPreview = findViewById(R.id.tvReplyTextPreview);
         ibCancelReply = findViewById(R.id.ibCancelReply);
 
+        layoutRecordingIndicator = findViewById(R.id.layoutRecordingIndicator);
+        tvRecordingTimer = findViewById(R.id.tvRecordingTimer);
+        ImageButton ibCancelRecording = findViewById(R.id.ibCancelRecording);
+        ImageButton ibSendRecording = findViewById(R.id.ibSendRecording);
+
+        if (ibCancelRecording != null) {
+            ibCancelRecording.setOnClickListener(v -> cancelAudioRecording());
+        }
+        if (ibSendRecording != null) {
+            ibSendRecording.setOnClickListener(v -> {
+                stopAndSendAudioMessage();
+                stopPulsingAnimation();
+            });
+        }
+
         if (ibRecordAudio != null) {
             ibRecordAudio.setOnTouchListener((v, event) -> {
                 switch (event.getAction()) {
@@ -460,10 +475,45 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private ImageButton ibRecordAudio;
+    private View layoutRecordingIndicator;
+    private TextView tvRecordingTimer;
+    private long recordingStartTime = 0;
     private android.media.MediaRecorder mediaRecorder;
     private String currentAudioRecordingPath;
     private boolean isRecording = false;
     private android.animation.AnimatorSet pulsingAnimatorSet;
+
+    private final java.util.List<Integer> recordedAmplitudes = new java.util.ArrayList<>();
+    private final android.os.Handler waveformHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable updateWaveformRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (mediaRecorder != null && isRecording) {
+                try {
+                    int amp = mediaRecorder.getMaxAmplitude();
+                    recordedAmplitudes.add(amp);
+                    waveformHandler.postDelayed(this, 50);
+                } catch (Exception ignored) {}
+            }
+        }
+    };
+
+    private final Runnable timerRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (isRecording) {
+                long elapsedMillis = System.currentTimeMillis() - recordingStartTime;
+                int seconds = (int) (elapsedMillis / 1000);
+                int mins = seconds / 60;
+                int secs = seconds % 60;
+                String timeStr = String.format(java.util.Locale.getDefault(), "%02d:%02d", mins, secs);
+                if (tvRecordingTimer != null) {
+                    tvRecordingTimer.setText(timeStr);
+                }
+                waveformHandler.postDelayed(this, 1000);
+            }
+        }
+    };
 
     private void startPulsingAnimation() {
         if (ibRecordAudio == null) return;
@@ -510,6 +560,18 @@ public class ChatActivity extends AppCompatActivity {
             mediaRecorder.prepare();
             mediaRecorder.start();
             isRecording = true;
+            recordedAmplitudes.clear();
+            waveformHandler.post(updateWaveformRunnable);
+
+            if (layoutRecordingIndicator != null) layoutRecordingIndicator.setVisibility(View.VISIBLE);
+            if (etMessage != null) etMessage.setVisibility(View.GONE);
+            if (btnSend != null) btnSend.setVisibility(View.GONE);
+            if (ibAttachImage != null) ibAttachImage.setVisibility(View.GONE);
+            if (ibRecordAudio != null) ibRecordAudio.setVisibility(View.GONE);
+
+            recordingStartTime = System.currentTimeMillis();
+            waveformHandler.post(timerRunnable);
+
             if (ibRecordAudio != null)
                 ibRecordAudio.setImageResource(android.R.drawable.ic_media_pause);
             Toasty.info(this, getString(R.string.chat_voice_recording_hint), Toast.LENGTH_SHORT).show();
@@ -521,22 +583,64 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     /**
+     * Annule l'enregistrement en cours.
+     */
+    private void cancelAudioRecording() {
+        if (!isRecording) return;
+        try {
+            waveformHandler.removeCallbacks(updateWaveformRunnable);
+            waveformHandler.removeCallbacks(timerRunnable);
+            mediaRecorder.stop();
+            mediaRecorder.release();
+            mediaRecorder = null;
+            isRecording = false;
+
+            if (currentAudioRecordingPath != null) {
+                new java.io.File(currentAudioRecordingPath).delete();
+            }
+
+            if (layoutRecordingIndicator != null) layoutRecordingIndicator.setVisibility(View.GONE);
+            if (etMessage != null) etMessage.setVisibility(View.VISIBLE);
+            if (btnSend != null) btnSend.setVisibility(View.VISIBLE);
+            if (ibAttachImage != null) ibAttachImage.setVisibility(View.VISIBLE);
+            if (ibRecordAudio != null) {
+                ibRecordAudio.setVisibility(View.VISIBLE);
+                ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
+            }
+            stopPulsingAnimation();
+            Toasty.info(this, "Enregistrement annulé", Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            e.printStackTrace();
+            isRecording = false;
+        }
+    }
+
+    /**
      * Arrête l'enregistrement audio et envoie le message vocal dans le chat.
      */
     private void stopAndSendAudioMessage() {
         if (!isRecording) return;
         try {
+            waveformHandler.removeCallbacks(updateWaveformRunnable);
+            waveformHandler.removeCallbacks(timerRunnable);
             mediaRecorder.stop();
             mediaRecorder.release();
             mediaRecorder = null;
             isRecording = false;
-            if (ibRecordAudio != null)
+
+            if (layoutRecordingIndicator != null) layoutRecordingIndicator.setVisibility(View.GONE);
+            if (etMessage != null) etMessage.setVisibility(View.VISIBLE);
+            if (btnSend != null) btnSend.setVisibility(View.VISIBLE);
+            if (ibAttachImage != null) ibAttachImage.setVisibility(View.VISIBLE);
+            if (ibRecordAudio != null) {
+                ibRecordAudio.setVisibility(View.VISIBLE);
                 ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
+            }
 
             if (currentAudioRecordingPath != null) {
                 Integer replyId = replyingToMessage != null ? replyingToMessage.getId() : null;
                 String replyText = replyingToMessage != null ? getFormattedReplyText(replyingToMessage) : null;
-                boolean sent = messageRepository.sendAudioMessage(conversationId, sessionManager.getUserId(), currentAudioRecordingPath, replyId, replyText);
+                boolean sent = messageRepository.sendAudioMessage(conversationId, sessionManager.getUserId(), currentAudioRecordingPath, replyId, replyText, recordedAmplitudes);
                 if (sent) {
                     cancelQuoteReply();
                     loadMessages();
@@ -546,8 +650,14 @@ public class ChatActivity extends AppCompatActivity {
         } catch (Exception e) {
             e.printStackTrace();
             isRecording = false;
-            if (ibRecordAudio != null)
+            if (layoutRecordingIndicator != null) layoutRecordingIndicator.setVisibility(View.GONE);
+            if (etMessage != null) etMessage.setVisibility(View.VISIBLE);
+            if (btnSend != null) btnSend.setVisibility(View.VISIBLE);
+            if (ibAttachImage != null) ibAttachImage.setVisibility(View.VISIBLE);
+            if (ibRecordAudio != null) {
+                ibRecordAudio.setVisibility(View.VISIBLE);
                 ibRecordAudio.setImageResource(android.R.drawable.ic_btn_speak_now);
+            }
             Toasty.error(this, getString(R.string.chat_audio_recording_error), Toast.LENGTH_SHORT).show();
         }
     }

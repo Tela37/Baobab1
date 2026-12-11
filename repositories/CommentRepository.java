@@ -137,6 +137,9 @@ public class CommentRepository {
                                 if (localComment.getLikesCount() > comment.getLikesCount()) {
                                     comment.setLikesCount(localComment.getLikesCount());
                                 }
+                                if (comment.getImageIndex() < 0 && localComment.getImageIndex() >= 0) {
+                                    comment.setImageIndex(localComment.getImageIndex());
+                                }
                             }
                             fetched.add(comment);
                         }
@@ -233,6 +236,7 @@ public class CommentRepository {
             obj.put("likesCount", c.getLikesCount());
             obj.put("likedByCurrentUser", c.isLikedByCurrentUser());
             obj.put("userReactionType", c.getUserReactionType());
+            obj.put("imageIndex", c.getImageIndex());
             obj.put("createdAt", c.getCreatedAt());
             return obj;
         } catch (Exception e) {
@@ -257,6 +261,7 @@ public class CommentRepository {
             );
             c.setImagePath(obj.optString("imagePath", null));
             c.setUserReactionType(obj.optString("userReactionType", null));
+            c.setImageIndex(obj.optInt("imageIndex", -1));
             return c;
         } catch (Exception e) {
             return null;
@@ -279,10 +284,14 @@ public class CommentRepository {
     }
 
     public boolean addComment(int postId, Integer parentId, int currentUserId, String content) {
-        return addComment(postId, parentId, currentUserId, content, null);
+        return addComment(postId, parentId, currentUserId, content, null, -1);
     }
 
     public boolean addComment(int postId, Integer parentId, int currentUserId, String content, String imagePath) {
+        return addComment(postId, parentId, currentUserId, content, imagePath, -1);
+    }
+
+    public boolean addComment(int postId, Integer parentId, int currentUserId, String content, String imagePath, int imageIndex) {
         if ((content == null || content.trim().isEmpty()) && (imagePath == null || imagePath.trim().isEmpty())) return false;
 
         int commentId = Math.abs((postId + "_" + currentUserId + "_" + System.currentTimeMillis()).hashCode());
@@ -301,6 +310,7 @@ public class CommentRepository {
         commentObj.setAuthorProfileImage(authorProfileImage);
         commentObj.setContent(content != null ? content : "");
         commentObj.setImagePath(imagePath);
+        commentObj.setImageIndex(imageIndex);
         commentObj.setCreatedAt(createdAt);
 
         List<Comment> list = commentsCache.computeIfAbsent(postId, k -> Collections.synchronizedList(new ArrayList<>()));
@@ -319,6 +329,68 @@ public class CommentRepository {
         notificationRepository.addNotification(currentUserId, currentUserId, "POST_COMMENT", "POST", postId, "Un commentaire a été ajouté : \"" + snippet + "\"");
 
         return true;
+    }
+
+    public List<Comment> getCommentsForImage(int postId, int imageIndex, int currentUserId) {
+        List<Comment> list = commentsCache.get(postId);
+        if (list == null || list.isEmpty()) {
+            Context ctx = context != null ? context : contextStatic;
+            if (ctx != null) {
+                List<Comment> cached = getCachedComments(ctx, postId);
+                if (!cached.isEmpty()) {
+                    commentsCache.put(postId, cached);
+                    list = cached;
+                }
+            }
+        }
+        if (list == null) return new ArrayList<>();
+        List<Comment> result = new ArrayList<>();
+        UserRepository uRepo = new UserRepository(context != null ? context : contextStatic);
+        User currentUser = uRepo.getUserById(currentUserId);
+        boolean isAdmin = currentUser != null && (currentUser.isAdmin() || uRepo.isSuperAdmin(currentUserId));
+
+        synchronized (list) {
+            for (Comment c : list) {
+                enrichCommentAuthor(c);
+                boolean matchesImage = (c.getImageIndex() == imageIndex) || (imageIndex == 0 && c.getImageIndex() < 0);
+                if (matchesImage && (c.getReportCount() <= 5 || c.getUserId() == currentUserId || isAdmin)) {
+                    result.add(c);
+                }
+            }
+        }
+        result.sort((c1, c2) -> {
+            String t1 = c1 != null && c1.getCreatedAt() != null ? c1.getCreatedAt() : "";
+            String t2 = c2 != null && c2.getCreatedAt() != null ? c2.getCreatedAt() : "";
+            int cmp = t2.compareTo(t1);
+            if (cmp != 0) return cmp;
+            int id1 = c1 != null ? c1.getId() : 0;
+            int id2 = c2 != null ? c2.getId() : 0;
+            return Integer.compare(id2, id1);
+        });
+        return result;
+    }
+
+    public static int getCommentsCountForImage(int postId, int imageIndex) {
+        List<Comment> list = commentsCache.get(postId);
+        if (list == null || list.isEmpty()) {
+            if (contextStatic != null) {
+                List<Comment> cached = getCachedComments(contextStatic, postId);
+                if (!cached.isEmpty()) {
+                    commentsCache.put(postId, cached);
+                    list = cached;
+                }
+            }
+        }
+        if (list == null) return 0;
+        int count = 0;
+        synchronized (list) {
+            for (Comment c : list) {
+                if (c.getImageIndex() == imageIndex || (imageIndex == 0 && c.getImageIndex() < 0)) {
+                    count++;
+                }
+            }
+        }
+        return count;
     }
 
     public boolean toggleLikeComment(int commentId, int currentUserId) {

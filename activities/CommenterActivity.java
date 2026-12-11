@@ -52,6 +52,7 @@ public class CommenterActivity extends AppCompatActivity {
     private ImageView imgPostAuthorAvatar, imgPostImage;
     private TextView tvPostAuthorName, tvPostTime, tvPostContent;
     private Button btnLikePost, btnCommentCount, btnSharePost, btnReportPost;
+    private TextView tvLikesCount, tvCommentsCount, tvSharesCount;
 
     private RecyclerView rvComments;
     private LinearLayout layoutReplyingTo;
@@ -74,6 +75,7 @@ public class CommenterActivity extends AppCompatActivity {
     private int currentUserId;
     private Post currentPost;
     private Integer replyingToCommentId = null;
+    private int selectedImageIndex = 0;
 
     private ImageButton ibAttachImage;
     private View layoutCommentImagePreview;
@@ -166,6 +168,9 @@ public class CommenterActivity extends AppCompatActivity {
         btnCommentCount = findViewById(R.id.btnCommentCount);
         btnSharePost = findViewById(R.id.btnSharePost);
         btnReportPost = findViewById(R.id.btnReportPost);
+        tvLikesCount = findViewById(R.id.tvLikesCount);
+        tvCommentsCount = findViewById(R.id.tvCommentsCount);
+        tvSharesCount = findViewById(R.id.tvSharesCount);
         if (btnCommentCount != null) {
             btnCommentCount.setOnClickListener(v -> {
                 if (etCommentInput != null) {
@@ -295,12 +300,55 @@ public class CommenterActivity extends AppCompatActivity {
             tvPostContent.setVisibility(View.GONE);
         }
 
-        if (currentPost.getImagePath() != null && !currentPost.getImagePath().trim().isEmpty()) {
+        java.util.List<String> imageList = currentPost.getImageList();
+        if (imageList.isEmpty() && currentPost.getImagePath() != null && !currentPost.getImagePath().trim().isEmpty() && !currentPost.getImagePath().equalsIgnoreCase("null")) {
+            imageList.add(currentPost.getImagePath().trim());
+        }
+
+        android.widget.HorizontalScrollView scrollMultiImages = findViewById(R.id.scrollMultiImages);
+        LinearLayout layoutMultiImagesContainer = findViewById(R.id.layoutMultiImagesContainer);
+
+        if (!imageList.isEmpty()) {
             imgPostImage.setVisibility(View.VISIBLE);
-            ImageUtils.loadFullImage(this, currentPost.getImagePath(), imgPostImage);
+            if (selectedImageIndex >= imageList.size()) selectedImageIndex = 0;
+            ImageUtils.loadFullImage(this, imageList.get(selectedImageIndex), imgPostImage);
             imgPostImage.setOnClickListener(v -> showImagePreviewDialog(currentPost));
+
+            if (imageList.size() > 1) {
+                if (scrollMultiImages != null) scrollMultiImages.setVisibility(View.VISIBLE);
+                if (layoutMultiImagesContainer != null) {
+                    layoutMultiImagesContainer.removeAllViews();
+                    for (int i = 0; i < imageList.size(); i++) {
+                        final int index = i;
+                        ImageView thumb = new ImageView(this);
+                        int sizePx = (int) (60 * getResources().getDisplayMetrics().density);
+                        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(sizePx, sizePx);
+                        params.setMargins(0, 0, 8, 0);
+                        thumb.setLayoutParams(params);
+                        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        ImageUtils.loadPostImage(this, imageList.get(i), thumb);
+
+                        thumb.setAlpha(i == selectedImageIndex ? 1.0f : 0.6f);
+
+                        thumb.setOnClickListener(v -> {
+                            selectedImageIndex = index;
+                            ImageUtils.loadFullImage(this, imageList.get(selectedImageIndex), imgPostImage);
+                            for (int j = 0; j < layoutMultiImagesContainer.getChildCount(); j++) {
+                                View child = layoutMultiImagesContainer.getChildAt(j);
+                                child.setAlpha(j == selectedImageIndex ? 1.0f : 0.6f);
+                            }
+                            loadComments();
+                        });
+
+                        layoutMultiImagesContainer.addView(thumb);
+                    }
+                }
+            } else {
+                if (scrollMultiImages != null) scrollMultiImages.setVisibility(View.GONE);
+            }
         } else {
             imgPostImage.setVisibility(View.GONE);
+            if (scrollMultiImages != null) scrollMultiImages.setVisibility(View.GONE);
             imgPostImage.setOnClickListener(null);
         }
 
@@ -334,6 +382,17 @@ public class CommenterActivity extends AppCompatActivity {
             } else {
                 btnLikePost.setText("🤍 J'aime (" + currentPost.getLikesCount() + ")");
                 btnLikePost.setTextColor(Color.GRAY);
+            }
+
+            if (tvLikesCount != null) {
+                tvLikesCount.setText(currentPost.getLikesCount() + " j'aime");
+            }
+            if (tvCommentsCount != null) {
+                int totalComments = CommentRepository.getCommentsCountForPost(postId);
+                tvCommentsCount.setText(totalComments + " commentaires");
+            }
+            if (tvSharesCount != null) {
+                tvSharesCount.setText(currentPost.getSharesCount() + " partages");
             }
         }
     }
@@ -563,17 +622,25 @@ public class CommenterActivity extends AppCompatActivity {
      * Charge et synchronise les commentaires de la publication depuis la base de données.
      */
     private void loadComments() {
-        List<Comment> newComments = commentRepository.getCommentsForPost(postId, currentUserId);
+        List<Comment> newComments = commentRepository.getCommentsForImage(postId, selectedImageIndex, currentUserId);
         commentAdapter.updateComments(newComments);
+        int totalComments = CommentRepository.getCommentsCountForPost(postId);
         if (btnCommentCount != null) {
-            btnCommentCount.setText("💬 " + newComments.size());
+            btnCommentCount.setText("💬 " + totalComments + " (Photo " + (selectedImageIndex + 1) + ")");
+        }
+        if (tvCommentsCount != null) {
+            tvCommentsCount.setText(totalComments + " commentaires");
         }
 
         commentRepository.loadCommentsFromCloud(postId, () -> {
-            List<Comment> cloudComments = commentRepository.getCommentsForPost(postId, currentUserId);
+            List<Comment> cloudComments = commentRepository.getCommentsForImage(postId, selectedImageIndex, currentUserId);
             commentAdapter.updateComments(cloudComments);
+            int totalCloud = CommentRepository.getCommentsCountForPost(postId);
             if (btnCommentCount != null) {
-                btnCommentCount.setText("💬 " + cloudComments.size());
+                btnCommentCount.setText("💬 " + totalCloud + " (Photo " + (selectedImageIndex + 1) + ")");
+            }
+            if (tvCommentsCount != null) {
+                tvCommentsCount.setText(totalCloud + " commentaires");
             }
         });
     }
@@ -715,7 +782,7 @@ public class CommenterActivity extends AppCompatActivity {
      * Finalise et enregistre la soumission d'un commentaire avec son image éventuelle.
      */
     private void finalizeCommentSubmission(String content, String imagePath) {
-        boolean success = commentRepository.addComment(postId, replyingToCommentId, currentUserId, content, imagePath);
+        boolean success = commentRepository.addComment(postId, replyingToCommentId, currentUserId, content, imagePath, selectedImageIndex);
         if (success) {
             parseAndNotifyMentions(content, postId);
             if (!PostRepository.isNetworkAvailable(this)) {

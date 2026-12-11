@@ -1,8 +1,10 @@
 package td.teladoum.baobab.utils;
 
+import android.content.Context;
 import java.text.SimpleDateFormat;
 import java.util.Date;
 import java.util.Locale;
+import td.teladoum.baobab.R;
 
 /**
  * Utilitaire de formatage et de comparaison d'horodatages.
@@ -22,8 +24,7 @@ public class TimeUtils {
             long diffMillis = System.currentTimeMillis() - date.getTime();
             long limitMillis = hoursLimit * 3600 * 1000L;
 
-            // Allow up to 10 minutes in the future for clock skew
-            return diffMillis >= -600000 && diffMillis <= limitMillis;
+            return diffMillis <= limitMillis;
         } catch (Exception e) {
             return true;
         }
@@ -35,23 +36,11 @@ public class TimeUtils {
         return sdf.format(new Date());
     }
 
-    public static long getHoursSince(String dateTimeStr) {
-        if (dateTimeStr == null || dateTimeStr.trim().isEmpty()) {
-            return 0;
-        }
-        try {
-            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault());
-            Date date = sdf.parse(dateTimeStr);
-            if (date == null) return 0;
-
-            long diffMillis = System.currentTimeMillis() - date.getTime();
-            return Math.max(0, diffMillis / (3600 * 1000L));
-        } catch (Exception e) {
-            return 0;
-        }
+    public static String getRemainingTimeText(String dateTimeStr) {
+        return getRemainingTimeText(null, dateTimeStr);
     }
 
-    public static String getRemainingTimeText(String dateTimeStr) {
+    public static String getRemainingTimeText(Context context, String dateTimeStr) {
         if (dateTimeStr == null || dateTimeStr.trim().isEmpty()) {
             return "";
         }
@@ -65,20 +54,19 @@ public class TimeUtils {
             long remainingMillis = total24hMillis - diffMillis;
 
             if (remainingMillis <= 0) {
-                return "Expirée";
+                return context != null ? context.getString(R.string.time_expired) : "Expirée";
             }
 
             long hours = remainingMillis / (3600 * 1000L);
             long minutes = (remainingMillis % (3600 * 1000L)) / (60 * 1000L);
 
             if (hours > 0) {
-                return hours + "h restantes";
+                return context != null ? context.getString(R.string.time_hours_remaining_format, hours) : (hours + "h restantes");
             } else {
-                return minutes + "m restantes";
+                return context != null ? context.getString(R.string.time_minutes_remaining_format, minutes) : (minutes + "m restantes");
             }
         } catch (Exception e) {
             return "";
         }
     }
 }
-

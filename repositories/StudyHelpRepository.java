@@ -1,6 +1,7 @@
 package td.teladoum.baobab.repositories;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import androidx.annotation.NonNull;
 
@@ -8,6 +9,9 @@ import com.google.firebase.database.DataSnapshot;
 import com.google.firebase.database.DatabaseError;
 import com.google.firebase.database.DatabaseReference;
 import com.google.firebase.database.ValueEventListener;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -30,8 +34,70 @@ public class StudyHelpRepository {
     private static final Map<Integer, List<StudyReply>> replyCache = new ConcurrentHashMap<>();
     private final Context context;
 
+    private static final String PREF_STUDY_QUESTIONS = "baobab_study_questions_pref";
+    private static final String KEY_STUDY_QUESTIONS_JSON = "study_questions_json";
+
     public StudyHelpRepository(Context context) {
         this.context = context != null ? context.getApplicationContext() : null;
+        if (this.context != null) {
+            loadCachedQuestions(this.context);
+        }
+    }
+
+    public static void saveCachedQuestions(Context context) {
+        if (context == null) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREF_STUDY_QUESTIONS, Context.MODE_PRIVATE);
+            JSONArray array = new JSONArray();
+            for (StudyQuestion q : questionCache.values()) {
+                if (q.isReported()) continue;
+                JSONObject obj = new JSONObject();
+                obj.put("id", q.getId());
+                obj.put("userId", q.getUserId());
+                obj.put("authorName", q.getAuthorName() != null ? q.getAuthorName() : "");
+                obj.put("authorProfileImage", q.getAuthorProfileImage() != null ? q.getAuthorProfileImage() : "");
+                obj.put("title", q.getTitle() != null ? q.getTitle() : "");
+                obj.put("content", q.getContent() != null ? q.getContent() : "");
+                obj.put("category", q.getCategory() != null ? q.getCategory() : "");
+                obj.put("imagePath", q.getImagePath() != null ? q.getImagePath() : "");
+                obj.put("createdAt", q.getCreatedAt() != null ? q.getCreatedAt() : "");
+                obj.put("likesCount", q.getLikesCount());
+                obj.put("likedByCurrentUser", q.isLikedByCurrentUser());
+                array.put(obj);
+            }
+            prefs.edit().putString(KEY_STUDY_QUESTIONS_JSON, array.toString()).apply();
+        } catch (Exception ignored) {}
+    }
+
+    public static void loadCachedQuestions(Context context) {
+        if (context == null) return;
+        if (!questionCache.isEmpty()) return;
+        try {
+            SharedPreferences prefs = context.getSharedPreferences(PREF_STUDY_QUESTIONS, Context.MODE_PRIVATE);
+            String jsonStr = prefs.getString(KEY_STUDY_QUESTIONS_JSON, "[]");
+            JSONArray array = new JSONArray(jsonStr);
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject obj = array.getJSONObject(i);
+                int id = obj.optInt("id");
+                int userId = obj.optInt("userId");
+                String authorName = obj.optString("authorName");
+                String authorProfileImage = obj.optString("authorProfileImage");
+                String title = obj.optString("title");
+                String content = obj.optString("content");
+                String category = obj.optString("category");
+                String imagePath = obj.optString("imagePath");
+                String createdAt = obj.optString("createdAt");
+                int likesCount = obj.optInt("likesCount");
+                boolean likedByCurrentUser = obj.optBoolean("likedByCurrentUser");
+
+                if (id != 0) {
+                    StudyQuestion q = new StudyQuestion(id, userId, authorName, authorProfileImage, title, content, category, imagePath, createdAt);
+                    q.setLikesCount(likesCount);
+                    q.setLikedByCurrentUser(likedByCurrentUser);
+                    questionCache.put(id, q);
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     public List<StudyQuestion> getAllQuestions() {
@@ -52,6 +118,7 @@ public class StudyHelpRepository {
 
         StudyQuestion question = new StudyQuestion(id, userId, authorName, authorAvatar, title, content, category, imagePath, createdAt);
         questionCache.put(id, question);
+        saveCachedQuestions(context);
 
         try {
             DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_questions").child(String.valueOf(id));
@@ -113,6 +180,7 @@ public class StudyHelpRepository {
                     }
 
                     Runnable notifyDone = () -> {
+                        saveCachedQuestions(context);
                         if (onComplete != null) onComplete.run();
                     };
 
@@ -141,6 +209,7 @@ public class StudyHelpRepository {
             nowLiked = !wasLiked;
             q.setLikedByCurrentUser(nowLiked);
             q.setLikesCount(Math.max(0, q.getLikesCount() + (nowLiked ? 1 : -1)));
+            saveCachedQuestions(context);
         }
 
         try {
@@ -172,6 +241,7 @@ public class StudyHelpRepository {
         if (q != null) {
             q.setReported(true);
             questionCache.remove(questionId);
+            saveCachedQuestions(context);
         }
         try {
             DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_questions").child(String.valueOf(questionId));
@@ -405,6 +475,7 @@ public class StudyHelpRepository {
     public void deleteQuestion(int questionId, Runnable onSuccess) {
         questionCache.remove(questionId);
         replyCache.remove(questionId);
+        saveCachedQuestions(context);
         try {
             DatabaseReference ref = FirebaseHelper.getInstance().getRealtimeDb().getReference("study_help_questions").child(String.valueOf(questionId));
             ref.removeValue().addOnSuccessListener(aVoid -> {

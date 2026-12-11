@@ -16,6 +16,7 @@ import java.util.concurrent.ConcurrentHashMap;
 
 import td.teladoum.baobab.firebase.FirebaseHelper;
 import td.teladoum.baobab.models.Message;
+import td.teladoum.baobab.utils.SessionManager;
 import td.teladoum.baobab.utils.TimeUtils;
 
 
@@ -225,10 +226,14 @@ public class MessageRepository {
     }
 
     public boolean sendAudioMessage(int conversationId, int senderId, String audioPath) {
-        return sendAudioMessage(conversationId, senderId, audioPath, null, null);
+        return sendAudioMessage(conversationId, senderId, audioPath, null, null, null);
     }
 
     public boolean sendAudioMessage(int conversationId, int senderId, String audioPath, Integer replyToMessageId, String replyToText) {
+        return sendAudioMessage(conversationId, senderId, audioPath, replyToMessageId, replyToText, null);
+    }
+
+    public boolean sendAudioMessage(int conversationId, int senderId, String audioPath, Integer replyToMessageId, String replyToText, List<Integer> waveform) {
         if (audioPath == null || audioPath.trim().isEmpty()) return false;
         int msgId = (int) (Math.abs((long) (conversationId + "_" + senderId + "_" + System.currentTimeMillis() + "_" + System.nanoTime()).hashCode()) % Integer.MAX_VALUE) + 1;
         String createdAt = TimeUtils.getCurrentLocalDateTime();
@@ -237,6 +242,7 @@ public class MessageRepository {
         msg.setAudioPath(audioPath);
         msg.setReplyToMessageId(replyToMessageId);
         msg.setReplyToText(replyToText);
+        msg.setWaveform(waveform);
 
         List<Message> list = messageCache.computeIfAbsent(conversationId, k -> Collections.synchronizedList(new ArrayList<>()));
         list.add(msg);
@@ -344,6 +350,13 @@ public class MessageRepository {
             }
             obj.put("replyToText", m.getReplyToText());
             obj.put("reaction", m.getReaction());
+            if (m.getWaveform() != null && !m.getWaveform().isEmpty()) {
+                JSONArray wfArray = new JSONArray();
+                for (Integer amp : m.getWaveform()) {
+                    wfArray.put(amp);
+                }
+                obj.put("waveform", wfArray);
+            }
             return obj;
         } catch (Exception e) {
             return null;
@@ -369,6 +382,14 @@ public class MessageRepository {
             }
             m.setReplyToText(obj.optString("replyToText", null));
             m.setReaction(obj.optString("reaction", null));
+            if (obj.has("waveform") && !obj.isNull("waveform")) {
+                JSONArray wfArray = obj.getJSONArray("waveform");
+                List<Integer> wfList = new ArrayList<>();
+                for (int i = 0; i < wfArray.length(); i++) {
+                    wfList.add(wfArray.getInt(i));
+                }
+                m.setWaveform(wfList);
+            }
             return m;
         } catch (Exception e) {
             return null;
@@ -614,9 +635,55 @@ public class MessageRepository {
         if (list == null || list.isEmpty()) return "Aucun message";
         synchronized (list) {
             Message last = list.get(list.size() - 1);
+            if (last == null) return "Aucun message";
             if (last.isDeleted()) return "Ce message a été supprimé 🚫";
-            if (last.getImagePath() != null && !last.getImagePath().isEmpty()) return "Vous avez envoyé une image";
-            return last.getMessage() != null ? last.getMessage() : "Aucun message";
+            if (last.isCallMessage()) {
+                return last.isVideoCall() ? "Appel vidéo" : "Appel vocal";
+            }
+            String imgPath = last.getImagePath();
+            if (imgPath != null && !imgPath.trim().isEmpty() && !imgPath.equalsIgnoreCase("null")) {
+                int currentUserId = -1;
+                if (context != null) {
+                    SessionManager sessionManager = new SessionManager(context);
+                    currentUserId = sessionManager.getUserId();
+                }
+                if (last.getSenderId() == currentUserId) {
+                    return "Vous avez envoyé une image";
+                } else {
+                    return "Image reçue";
+                }
+            }
+            String vidPath = last.getVideoPath();
+            if (vidPath != null && !vidPath.trim().isEmpty() && !vidPath.equalsIgnoreCase("null")) {
+                int currentUserId = -1;
+                if (context != null) {
+                    SessionManager sessionManager = new SessionManager(context);
+                    currentUserId = sessionManager.getUserId();
+                }
+                if (last.getSenderId() == currentUserId) {
+                    return "Vous avez envoyé une vidéo";
+                } else {
+                    return "Vidéo reçue";
+                }
+            }
+            String audPath = last.getAudioPath();
+            if (audPath != null && !audPath.trim().isEmpty() && !audPath.equalsIgnoreCase("null")) {
+                int currentUserId = -1;
+                if (context != null) {
+                    SessionManager sessionManager = new SessionManager(context);
+                    currentUserId = sessionManager.getUserId();
+                }
+                if (last.getSenderId() == currentUserId) {
+                    return "Vous avez envoyé un message vocal";
+                } else {
+                    return "Vous avez un message vocal";
+                }
+            }
+            String text = last.getMessage();
+            if (text != null && !text.trim().isEmpty()) {
+                return text;
+            }
+            return "Aucun message";
         }
     }
 
@@ -629,6 +696,18 @@ public class MessageRepository {
         synchronized (list) {
             Message last = list.get(list.size() - 1);
             return last != null && last.getCreatedAt() != null ? last.getCreatedAt() : "";
+        }
+    }
+
+    public int getLastMessageId(int conversationId) {
+        List<Message> list = messageCache.get(conversationId);
+        if (list == null || list.isEmpty()) {
+            list = getMessages(conversationId);
+        }
+        if (list == null || list.isEmpty()) return -1;
+        synchronized (list) {
+            Message last = list.get(list.size() - 1);
+            return last != null ? last.getId() : -1;
         }
     }
 
