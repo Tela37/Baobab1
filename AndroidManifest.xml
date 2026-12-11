@@ -56,6 +56,21 @@
         <receiver
             android:name=".notifications.DirectReplyReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".notifications.ReplyReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".notifications.MarkReadReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".notifications.LikeReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".notifications.DeclineCallReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".notifications.CallbackReceiver"
+            android:exported="false" />
 
         <activity
             android:name="com.facebook.FacebookActivity"
