@@ -332,7 +332,8 @@ public class CommentAdapter extends RecyclerView.Adapter<CommentAdapter.CommentV
     private void showImagePreviewDialog(android.content.Context context, String imagePath) {
         if (imagePath == null || imagePath.trim().isEmpty()) return;
 
-        View dialogView = LayoutInflater.from(context).inflate(R.layout.dialog_image_preview, null);
+        View dialogView = LayoutInflater.from(context)
+                .inflate(R.layout.dialog_image_preview, null);
         ImageView imgEnlarged = dialogView.findViewById(R.id.imgEnlarged);
         android.widget.ImageButton ibClose = dialogView.findViewById(R.id.ibClosePreview);
         android.widget.ImageButton ibDownload = dialogView.findViewById(R.id.ibDownloadPreview);

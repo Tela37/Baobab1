@@ -369,10 +369,14 @@ public class FirebaseHelper {
         map.put("id", convId);
         map.put("user1Id", user1Id);
         map.put("user2Id", user2Id);
+        map.put("participant1", user1Id);
+        map.put("participant2", user2Id);
         if (uid1 != null && !uid1.isEmpty()) map.put("participant1FirebaseUid", uid1);
         if (uid2 != null && !uid2.isEmpty()) map.put("participant2FirebaseUid", uid2);
 
         Map<String, Boolean> participants = new HashMap<>();
+        if (user1Id > 0) participants.put(String.valueOf(user1Id), true);
+        if (user2Id > 0) participants.put(String.valueOf(user2Id), true);
         if (uid1 != null && !uid1.isEmpty()) participants.put(uid1, true);
         if (uid2 != null && !uid2.isEmpty()) participants.put(uid2, true);
         map.put("participants", participants);
@@ -396,9 +400,26 @@ public class FirebaseHelper {
         updates.put("id", conversation.getId());
         updates.put("user1Id", conversation.getUser1Id());
         updates.put("user2Id", conversation.getUser2Id());
+        updates.put("participant1", conversation.getUser1Id());
+        updates.put("participant2", conversation.getUser2Id());
         updates.put("participant1FirebaseUid", conversation.getParticipant1FirebaseUid());
         updates.put("participant2FirebaseUid", conversation.getParticipant2FirebaseUid());
-        updates.put("participants", conversation.getParticipants());
+
+        Map<String, Boolean> participants = new HashMap<>();
+        if (conversation.getUser1Id() > 0) participants.put(String.valueOf(conversation.getUser1Id()), true);
+        if (conversation.getUser2Id() > 0) participants.put(String.valueOf(conversation.getUser2Id()), true);
+        if (conversation.getParticipant1FirebaseUid() != null && !conversation.getParticipant1FirebaseUid().isEmpty()) {
+            participants.put(conversation.getParticipant1FirebaseUid(), true);
+        }
+        if (conversation.getParticipant2FirebaseUid() != null && !conversation.getParticipant2FirebaseUid().isEmpty()) {
+            participants.put(conversation.getParticipant2FirebaseUid(), true);
+        }
+        if (conversation.getParticipants() != null) {
+            for (String p : conversation.getParticipants()) {
+                if (p != null && !p.isEmpty()) participants.put(p, true);
+            }
+        }
+        updates.put("participants", participants);
 
         conversationRef.updateChildren(updates);
         if (conversation.getUser1Id() > 0) {

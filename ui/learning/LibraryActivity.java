@@ -89,6 +89,23 @@ public class LibraryActivity extends AppCompatActivity {
                 }
             });
 
+    private final ActivityResultLauncher<String> pdfQuestionPickerLauncher =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), uri -> {
+                if (uri != null) {
+                    String savedPath = ImageUtils.saveFileToInternalStorage(this, uri, "pdf");
+                    if (savedPath != null) {
+                        savedFilePath = savedPath;
+                    } else {
+                        savedFilePath = uri.toString();
+                    }
+                    if (tvAttachedFileName != null) {
+                        tvAttachedFileName.setText(getString(R.string.attached_file_format, uri.getLastPathSegment()));
+                        tvAttachedFileName.setVisibility(View.VISIBLE);
+                    }
+                    Toasty.success(this, getString(R.string.toast_file_attached_success), Toasty.LENGTH_SHORT).show();
+                }
+            });
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         //   androidx.activity.EdgeToEdge.enable(this);
@@ -128,6 +145,9 @@ public class LibraryActivity extends AppCompatActivity {
         rvStudyQuestions = findViewById(R.id.rvStudyQuestions);
         rvStudyQuestions.setLayoutManager(new LinearLayoutManager(this));
         fabAskQuestion = findViewById(R.id.fabAskQuestion);
+
+        studyQuestionList.clear();
+        studyQuestionList.addAll(studyHelpRepository.getAllQuestions());
 
         studyAdapter = new StudyQuestionAdapter(studyQuestionList, question -> {
             Intent intent = new Intent(LibraryActivity.this, StudyQuestionDetailActivity.class);
@@ -317,6 +337,20 @@ public class LibraryActivity extends AppCompatActivity {
             directGalleryLauncher.launch(intent);
         });
 
+        Button btnAttachPdf = new Button(this);
+        btnAttachPdf.setText("📄 Joindre un fichier PDF");
+        btnAttachPdf.setBackgroundTintList(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(this, R.color.colorPrimary)));
+        btnAttachPdf.setTextColor(android.graphics.Color.WHITE);
+        android.widget.LinearLayout.LayoutParams pdfParams = new android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        pdfParams.setMargins(0, 12, 0, 0);
+        btnAttachPdf.setLayoutParams(pdfParams);
+        btnAttachPdf.setOnClickListener(v -> {
+            pdfQuestionPickerLauncher.launch("application/pdf");
+        });
+
         tvAttachedFileName = new TextView(this);
         tvAttachedFileName.setText(R.string.no_file_attached);
         tvAttachedFileName.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.grey));
@@ -330,6 +364,7 @@ public class LibraryActivity extends AppCompatActivity {
         layout.addView(etContent);
         layout.addView(spinnerCat);
         layout.addView(btnAttach);
+        layout.addView(btnAttachPdf);
         layout.addView(tvAttachedFileName);
         layout.addView(progressBar);
 
