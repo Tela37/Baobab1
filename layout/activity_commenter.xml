@@ -96,6 +96,20 @@
                         android:scaleType="centerCrop"
                         android:visibility="gone" />
 
+                    <HorizontalScrollView
+                        android:id="@+id/scrollMultiImages"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:visibility="gone">
+
+                        <LinearLayout
+                            android:id="@+id/layoutMultiImagesContainer"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:orientation="horizontal" />
+                    </HorizontalScrollView>
+
                     <View
                         android:layout_width="match_parent"
                         android:layout_height="1dp"
@@ -151,6 +165,42 @@
 
                     </LinearLayout>
 
+                    <!-- Statistiques (Likes, Commentaires, Partages) -->
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="8dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <TextView
+                            android:id="@+id/tvLikesCount"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="0 j'aime"
+                            android:textColor="@color/grey_555555"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvCommentsCount"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="16dp"
+                            android:text="0 commentaires"
+                            android:textColor="@color/grey_555555"
+                            android:textSize="12sp" />
+
+                        <TextView
+                            android:id="@+id/tvSharesCount"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginStart="16dp"
+                            android:text="0 partages"
+                            android:textColor="@color/grey_555555"
+                            android:textSize="12sp" />
+
+                    </LinearLayout>
+
                 </LinearLayout>
 
             </com.google.android.material.card.MaterialCardView>
@@ -171,7 +221,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:nestedScrollingEnabled="false"
-                tools:itemCount="3"
+                tools:itemCount="1"
                 tools:listitem="@layout/item_comment" />
 
         </LinearLayout>

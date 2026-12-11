@@ -342,5 +342,55 @@
                 app:tint="@color/white" />
 
         </LinearLayout>
+
+        <!-- Panneau d'enregistrement vocal en direct (Style WhatsApp/Messenger) -->
+        <LinearLayout
+            android:id="@+id/layoutRecordingIndicator"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:padding="8dp"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="16dp"
+                android:layout_height="16dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/circle_background"
+                android:backgroundTint="@color/badge_red" />
+
+            <TextView
+                android:id="@+id/tvRecordingTimer"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:text="00:00"
+                android:textColor="@color/badge_red"
+                android:textSize="15sp"
+                android:textStyle="bold" />
+
+            <ImageButton
+                android:id="@+id/ibCancelRecording"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="Annuler l'enregistrement"
+                android:src="@android:drawable/ic_menu_delete"
+                app:tint="@color/badge_red" />
+
+            <ImageButton
+                android:id="@+id/ibSendRecording"
+                android:layout_width="42dp"
+                android:layout_height="42dp"
+                android:layout_marginStart="8dp"
+                android:background="@drawable/circle_background"
+                android:backgroundTint="#25D366"
+                android:contentDescription="Envoyer le vocal"
+                android:src="@android:drawable/ic_menu_send"
+                app:tint="@color/white" />
+
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>
